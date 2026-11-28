@@ -403,8 +403,15 @@ export class GuardianEnforcementService {
       relations: ['rules'],
       order: { priority: 'DESC' },
     });
-    if (policies.length === 0) {
-      policies = await this.seedDefaultPolicy(schoolId);
+    // Custom policies (for example student overrides or dynamic segments) do
+    // not replace the school-wide fallback. Without a SCHOOL_DEFAULT policy,
+    // linked guardians whose children match no custom rule are denied access
+    // by default, causing myChildren to appear empty in the guardian app.
+    const hasSchoolDefault = policies.some(
+      (policy) => policy.scope === GuardianPolicyScope.SCHOOL_DEFAULT,
+    );
+    if (!hasSchoolDefault) {
+      policies = [...policies, ...(await this.seedDefaultPolicy(schoolId))];
     }
     return policies;
   };
