@@ -66,10 +66,22 @@ type AnnouncementAudiencePreviewType {
   generatedAt: DateTime!
   guardians: [AnnouncementAudienceGuardianType!]!
   qualifiedStudentCount: Int!
+  recipientCount: Int!
+  recipients: [AnnouncementAudienceRecipientType!]!
   selectedGroups: JSONObject!
+  staffCount: Int!
   unevaluableCount: Int!
   uniqueGuardianCount: Int!
   warnings: [String!]!
+}
+
+type AnnouncementAudienceRecipientType {
+  email: String
+  qualifyingStudentIds: [String!]!
+  recipientId: String!
+  recipientKind: AnnouncementRecipientKind!
+  recipientName: String!
+  sources: [String!]!
 }
 
 enum AnnouncementDeliveryChannel {
@@ -1420,12 +1432,14 @@ enum GradingSystem {
 type GuardianAccessAuditLog {
   action: GuardianAuditAction!
   actorId: String!
+  actorName: String
   afterState: JSONObject
   beforeState: JSONObject
   createdAt: DateTime!
   entityId: String
   entityType: String!
   id: ID!
+  identityNames: JSONObject
   schoolId: String!
   updatedAt: DateTime!
 }

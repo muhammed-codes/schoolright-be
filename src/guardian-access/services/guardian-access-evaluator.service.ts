@@ -161,6 +161,23 @@ export class GuardianAccessEvaluator {
       };
     }
 
+    // A guardian-to-student link grants basic profile visibility unless an
+    // enabled policy explicitly denies it. This is the baseline expected by
+    // the guardian portal; other resources remain denied without a rule.
+    if (
+      input.resource === GuardianResource.CHILD_PROFILE &&
+      input.action === GuardianAction.VIEW
+    ) {
+      return {
+        allowed: true,
+        reason:
+          'The guardian is linked to this student and no school rule blocks profile access',
+        sourceType: GuardianDecisionSource.SCHOOL_DEFAULT,
+        evaluatedAt: now,
+        trace,
+      };
+    }
+
     return {
       allowed: false,
       reason: 'No matching guardian policy; access denied by default',

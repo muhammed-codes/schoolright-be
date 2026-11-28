@@ -25,9 +25,36 @@ export class AnnouncementAudienceGuardianType {
 }
 
 @ObjectType()
+export class AnnouncementAudienceRecipientType {
+  @Field()
+  recipientId!: string;
+
+  @Field()
+  recipientName!: string;
+
+  @Field(() => String, { nullable: true })
+  email?: string | null;
+
+  @Field(() => AnnouncementRecipientKind)
+  recipientKind!: AnnouncementRecipientKind;
+
+  @Field(() => [String])
+  qualifyingStudentIds!: string[];
+
+  @Field(() => [String])
+  sources!: string[];
+}
+
+@ObjectType()
 export class AnnouncementAudiencePreviewType {
   @Field(() => Int)
+  recipientCount!: number;
+
+  @Field(() => Int)
   uniqueGuardianCount!: number;
+
+  @Field(() => Int)
+  staffCount!: number;
 
   @Field(() => Int)
   qualifiedStudentCount!: number;
@@ -49,6 +76,9 @@ export class AnnouncementAudiencePreviewType {
 
   @Field(() => [AnnouncementAudienceGuardianType])
   guardians!: AnnouncementAudienceGuardianType[];
+
+  @Field(() => [AnnouncementAudienceRecipientType])
+  recipients!: AnnouncementAudienceRecipientType[];
 
   @Field()
   generatedAt!: Date;

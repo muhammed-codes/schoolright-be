@@ -13,6 +13,12 @@ import { GuardianAuditAction } from '../enums/guardian-policy.enums';
   'entityId',
 ])
 export class GuardianAccessAuditLog extends BaseEntity {
+  @Field(() => String, { nullable: true })
+  actorName?: string | null;
+
+  @Field(() => GraphQLJSONObject, { nullable: true })
+  identityNames?: Record<string, string> | null;
+
   @Field()
   @Column({ type: 'uuid' })
   schoolId!: string;

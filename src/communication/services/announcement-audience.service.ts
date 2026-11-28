@@ -27,6 +27,7 @@ import {
 import {
   AnnouncementAudiencePreviewType,
   AnnouncementAudienceGuardianType,
+  AnnouncementAudienceRecipientType,
 } from '../dto/announcement-targeting-output.dto';
 import {
   AnnouncementAudienceSource,
@@ -609,9 +610,15 @@ export class AnnouncementAudienceService {
       (recipient) =>
         recipient.recipientKind === AnnouncementRecipientKind.PARENT,
     );
+    const staffRecipients = unique.filter(
+      (recipient) =>
+        recipient.recipientKind === AnnouncementRecipientKind.STAFF,
+    );
     const generatedAt = new Date();
     const preview: AnnouncementAudiencePreviewType = {
+      recipientCount: unique.length,
       uniqueGuardianCount: guardianRecipients.length,
+      staffCount: staffRecipients.length,
       qualifiedStudentCount: qualifiedStudentIds.size,
       excludedCount: Number(details.excludedCount ?? 0),
       unevaluableCount: Number(details.unevaluableCount ?? 0),
@@ -623,6 +630,9 @@ export class AnnouncementAudienceService {
       guardians: guardianRecipients.map((recipient) =>
         this.toGuardianPreview(recipient),
       ),
+      recipients: unique.map((recipient) =>
+        this.toRecipientPreview(recipient),
+      ),
       generatedAt,
     };
     return {
@@ -632,7 +642,9 @@ export class AnnouncementAudienceService {
         selection: details,
         generatedAt: generatedAt.toISOString(),
         summary: {
+          recipientCount: preview.recipientCount,
           uniqueGuardianCount: preview.uniqueGuardianCount,
+          staffCount: preview.staffCount,
           qualifiedStudentCount: preview.qualifiedStudentCount,
           excludedCount: preview.excludedCount,
           unevaluableCount: preview.unevaluableCount,
@@ -656,6 +668,17 @@ export class AnnouncementAudienceService {
     guardianId: recipient.userId,
     guardianName: recipient.name,
     email: recipient.email,
+    qualifyingStudentIds: recipient.qualifyingStudentIds,
+    sources: recipient.sources,
+  });
+
+  private toRecipientPreview = (
+    recipient: ResolvedAnnouncementRecipient,
+  ): AnnouncementAudienceRecipientType => ({
+    recipientId: recipient.userId,
+    recipientName: recipient.name,
+    email: recipient.email,
+    recipientKind: recipient.recipientKind,
     qualifyingStudentIds: recipient.qualifyingStudentIds,
     sources: recipient.sources,
   });

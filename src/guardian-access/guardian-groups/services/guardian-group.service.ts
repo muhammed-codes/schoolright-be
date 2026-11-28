@@ -6,8 +6,10 @@ import {
   Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { EntityManager, Repository } from 'typeorm';
+import { EntityManager, In, Repository } from 'typeorm';
 import { UserRole } from '../../../common/enums';
+import { Student } from '../../../students/entities/student.entity';
+import { User } from '../../../users/entities/user.entity';
 import { AutomationEventType } from '../../../automation/enums/automation-event.enums';
 import { AutomationOutboxService } from '../../../automation/services/automation-outbox.service';
 import { PaginationArgs } from '../../../common/pagination';
@@ -44,6 +46,10 @@ export class GuardianGroupService {
   constructor(
     @InjectRepository(GuardianGroup)
     private readonly groupRepo: Repository<GuardianGroup>,
+    @InjectRepository(Student)
+    private readonly studentRepo: Repository<Student>,
+    @InjectRepository(User)
+    private readonly userRepo: Repository<User>,
     private readonly membershipService: GuardianGroupMembershipService,
     private readonly auditService: GuardianAccessAuditService,
     @Optional() private readonly automationOutbox?: AutomationOutboxService,
@@ -95,7 +101,7 @@ export class GuardianGroupService {
     options: {
       schoolId?: string;
       type?: GuardianGroupType;
-      isActive?: boolean;
+      isActive?: boolean | null;
       search?: string;
     } = {},
   ): Promise<GuardianGroupPage> => {
@@ -107,7 +113,7 @@ export class GuardianGroupService {
     if (options.type) {
       query.andWhere('group.type = :type', { type: options.type });
     }
-    if (options.isActive !== undefined) {
+    if (options.isActive !== undefined && options.isActive !== null) {
       query.andWhere('group.isActive = :isActive', {
         isActive: options.isActive,
       });
@@ -170,7 +176,15 @@ export class GuardianGroupService {
       updatedById: user.sub,
     });
     const saved = await this.groupRepo.save(group);
-    await this.membershipService.syncGroup(saved, user.sub);
+    if (saved.type === GuardianGroupType.FIXED) {
+      await this.membershipService.syncFixedMembers(
+        saved,
+        validated.studentIds ?? [],
+        user.sub,
+      );
+    } else {
+      await this.membershipService.syncGroup(saved, user.sub);
+    }
     await this.auditService.record(
       schoolId,
       user.sub,
@@ -408,12 +422,83 @@ export class GuardianGroupService {
   ): Promise<GuardianAccessAuditLog[]> => {
     const group = await this.get(id, user);
     const logs = await this.auditService.list(group.schoolId);
-    return logs.filter(
+    const groupLogs = logs.filter(
       (log) =>
         log.entityId === group.id &&
         (log.entityType === 'GUARDIAN_GROUP' ||
           log.entityType === 'GUARDIAN_GROUP_MEMBERSHIP'),
     );
+    const studentIds = new Set<string>();
+    const guardianIds = new Set<string>();
+    const collectMembershipIds = (
+      value: unknown,
+      key = '',
+    ): void => {
+      if (Array.isArray(value)) {
+        if (/studentIds$/i.test(key)) {
+          value.forEach((id) => {
+            if (typeof id === 'string') studentIds.add(id);
+          });
+        } else if (/guardianIds$/i.test(key)) {
+          value.forEach((id) => {
+            if (typeof id === 'string') guardianIds.add(id);
+          });
+        }
+        value.forEach((entry) => collectMembershipIds(entry, key));
+      } else if (value && typeof value === 'object') {
+        Object.entries(value).forEach(([childKey, childValue]) =>
+          collectMembershipIds(childValue, childKey),
+        );
+      }
+    };
+    groupLogs.forEach((log) => {
+      collectMembershipIds(log.beforeState);
+      collectMembershipIds(log.afterState);
+    });
+    const identityUserIds = [
+      ...guardianIds,
+      ...new Set(groupLogs.map((log) => log.actorId)),
+    ];
+    const [students, users] = await Promise.all([
+      studentIds.size
+        ? this.studentRepo.find({
+            where: { id: In([...studentIds]), schoolId: group.schoolId },
+            select: {
+              id: true,
+              firstName: true,
+              middleName: true,
+              lastName: true,
+            },
+          })
+        : Promise.resolve([] as Student[]),
+      identityUserIds.length
+        ? this.userRepo.find({
+            where: {
+              id: In(identityUserIds),
+              schoolId: group.schoolId,
+            },
+            select: { id: true, firstName: true, lastName: true },
+          })
+        : Promise.resolve([] as User[]),
+    ]);
+    const identityNames: Record<string, string> = {};
+    students.forEach((student) => {
+      identityNames[student.id] = [
+        student.firstName,
+        student.middleName,
+        student.lastName,
+      ]
+        .filter(Boolean)
+        .join(' ');
+    });
+    users.forEach((user) => {
+      identityNames[user.id] = `${user.firstName} ${user.lastName}`.trim();
+    });
+    groupLogs.forEach((log) => {
+      log.actorName = identityNames[log.actorId] ?? 'Unknown user';
+      log.identityNames = identityNames;
+    });
+    return groupLogs;
   };
 
   private assertSchoolAccess = (

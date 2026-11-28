@@ -22,9 +22,23 @@ export class AllExceptionsFilter implements GqlExceptionFilter {
         ? exception.getStatus()
         : HttpStatus.INTERNAL_SERVER_ERROR;
 
+    const exceptionResponse =
+      exception instanceof HttpException ? exception.getResponse() : null;
+    const responseMessage =
+      typeof exceptionResponse === 'string'
+        ? exceptionResponse
+        : exceptionResponse &&
+            typeof exceptionResponse === 'object' &&
+            'message' in exceptionResponse
+          ? exceptionResponse.message
+          : undefined;
     const message =
       exception instanceof HttpException
-        ? exception.message
+        ? Array.isArray(responseMessage)
+          ? responseMessage.join('; ')
+          : typeof responseMessage === 'string'
+            ? responseMessage
+            : exception.message
         : 'Something went wrong. Please try again later.';
 
     if (host.getType<GqlContextType>() === 'graphql') {

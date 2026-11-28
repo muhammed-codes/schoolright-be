@@ -96,8 +96,9 @@ const isProduction =
               }),
           extra: {
             ...(endpointId ? { options: `endpoint=${endpointId}` } : {}),
-            connectionTimeoutMillis: 10000,
-            idleTimeoutMillis: 10000,
+            // Neon may need time to wake a suspended compute after idle periods.
+            connectionTimeoutMillis: 30000,
+            idleTimeoutMillis: 60000,
             max: 5,
             keepAlive: true,
             keepAliveInitialDelayMillis: 10000,
