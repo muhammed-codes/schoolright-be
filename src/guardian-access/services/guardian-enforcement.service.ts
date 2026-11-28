@@ -52,6 +52,11 @@ export interface GuardianPreviewDraft {
 
 @Injectable()
 export class GuardianEnforcementService {
+  private readonly schoolPolicyLoads = new Map<
+    string,
+    Promise<GuardianAccessPolicy[]>
+  >();
+
   constructor(
     @InjectRepository(Student)
     private readonly studentRepo: Repository<Student>,
@@ -395,7 +400,22 @@ export class GuardianEnforcementService {
     return student;
   };
 
-  private loadSchoolPolicies = async (
+  private loadSchoolPolicies = (
+    schoolId: string,
+  ): Promise<GuardianAccessPolicy[]> => {
+    const inFlight = this.schoolPolicyLoads.get(schoolId);
+    if (inFlight) return inFlight;
+
+    const load = this.resolveSchoolPolicies(schoolId);
+    this.schoolPolicyLoads.set(schoolId, load);
+    return load.finally(() => {
+      if (this.schoolPolicyLoads.get(schoolId) === load) {
+        this.schoolPolicyLoads.delete(schoolId);
+      }
+    });
+  };
+
+  private resolveSchoolPolicies = async (
     schoolId: string,
   ): Promise<GuardianAccessPolicy[]> => {
     let policies = await this.policyRepo.find({
@@ -411,9 +431,43 @@ export class GuardianEnforcementService {
       (policy) => policy.scope === GuardianPolicyScope.SCHOOL_DEFAULT,
     );
     if (!hasSchoolDefault) {
-      policies = [...policies, ...(await this.seedDefaultPolicy(schoolId))];
+      let defaults = await this.seedDefaultPolicy(schoolId);
+      if (defaults.length === 0) {
+        // The default access policy is the documented baseline for linked
+        // guardians. Keep that baseline available even for a school that has
+        // no user record available to own the persisted policy yet.
+        defaults = [this.buildDefaultPolicy(schoolId)];
+      }
+      policies = [...policies, ...defaults];
     }
     return policies;
+  };
+
+  private buildDefaultPolicy = (schoolId: string): GuardianAccessPolicy => {
+    const resources = Object.values(GuardianResource);
+    return {
+      id: `system-school-default-${schoolId}`,
+      schoolId,
+      name: 'School Default Access Policy',
+      description:
+        'Default policy granting linked guardians standard view and payment access.',
+      scope: GuardianPolicyScope.SCHOOL_DEFAULT,
+      enabled: true,
+      priority: 0,
+      condition: null,
+      studentId: null,
+      createdById: '',
+      updatedById: '',
+      rules: resources.map((resource) => ({
+        id: `system-school-default-${resource}`,
+        resource,
+        action:
+          resource === GuardianResource.PAYMENT_SUBMISSION
+            ? GuardianAction.SUBMIT
+            : GuardianAction.VIEW,
+        effect: GuardianEffect.ALLOW,
+      })) as GuardianAccessPolicyRule[],
+    } as GuardianAccessPolicy;
   };
 
   private seedDefaultPolicy = async (

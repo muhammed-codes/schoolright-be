@@ -45,12 +45,30 @@ export class GuardianAccessEvaluator {
       };
     }
 
-    const scopedPolicies = input.policies.filter(
+    const allScopedPolicies = input.policies.filter(
       (policy) =>
         policy.schoolId === input.studentSchoolId &&
-        policy.schoolId === input.user.schoolId &&
-        policy.enabled,
+        policy.schoolId === input.user.schoolId,
     );
+    const scopedPolicies = allScopedPolicies.filter((policy) => policy.enabled);
+    allScopedPolicies
+      .filter((policy) => !policy.enabled)
+      .forEach((policy) => {
+        const rule = policy.rules.find(
+          (item) =>
+            item.resource === input.resource && item.action === input.action,
+        );
+        if (!rule) return;
+        trace.push({
+          policyId: policy.id,
+          policyName: policy.name,
+          scope: policy.scope,
+          priority: policy.priority,
+          matched: false,
+          ruleEffect: rule.effect,
+          reason: 'Policy is disabled',
+        });
+      });
 
     const evaluationByPolicy = new Map<string, GuardianConditionEvaluation>();
     for (const policy of scopedPolicies) {
