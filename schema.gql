@@ -1,3 +1,7 @@
+# ------------------------------------------------------
+# THIS FILE WAS AUTOMATICALLY GENERATED (DO NOT MODIFY)
+# ------------------------------------------------------
+
 input AdminSetTeacherAvailabilityInput {
   approvalStatus: ApprovalStatus! = APPROVED
   dayOfWeek: Int!

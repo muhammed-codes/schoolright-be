@@ -110,7 +110,7 @@ export class GuardianGroupMembershipService {
     }
     if (draft.condition) {
       throw new BadRequestException(
-        'A fixed guardian group cannot have a condition',
+        `A fixed guardian group cannot have a condition (received type: ${String(draft.type)})`,
       );
     }
     const studentIds = Array.from(new Set(draft.studentIds ?? []));

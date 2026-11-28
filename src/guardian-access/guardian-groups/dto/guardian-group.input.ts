@@ -2,6 +2,7 @@ import { Field, InputType } from '@nestjs/graphql';
 import {
   IsArray,
   IsBoolean,
+  IsEnum,
   IsNotEmpty,
   IsOptional,
   IsString,
@@ -23,6 +24,7 @@ export class GuardianGroupDraftInput {
   description?: string;
 
   @Field(() => GuardianGroupType)
+  @IsEnum(GuardianGroupType)
   type!: GuardianGroupType;
 
   @Field(() => GraphQLJSONObject, { nullable: true })
@@ -63,6 +65,7 @@ export class UpdateGuardianGroupInput {
 
   @Field(() => GuardianGroupType, { nullable: true })
   @IsOptional()
+  @IsEnum(GuardianGroupType)
   type?: GuardianGroupType;
 
   @Field(() => GraphQLJSONObject, { nullable: true })
