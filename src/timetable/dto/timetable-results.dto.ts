@@ -70,6 +70,21 @@ export class ChildTimetableResult {
 }
 
 @ObjectType()
+export class TimetablePublicationStatus {
+  @Field()
+  termId!: string;
+
+  @Field()
+  classId!: string;
+
+  @Field(() => Boolean)
+  isPublished!: boolean;
+
+  @Field(() => String, { nullable: true })
+  publishedAt?: Date | null;
+}
+
+@ObjectType()
 export class TimetableValidationReport {
   @Field(() => Boolean)
   isValid!: boolean;

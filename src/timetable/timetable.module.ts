@@ -6,6 +6,7 @@ import { Period } from './entities/period.entity';
 import { NonTeachingSlot } from './entities/non-teaching-slot.entity';
 import { TeacherAvailability } from './entities/teacher-availability.entity';
 import { TimetableEntry } from './entities/timetable-entry.entity';
+import { TimetablePublication } from './entities/timetable-publication.entity';
 import { User } from '../users/entities/user.entity';
 import { ClassEntity } from '../classes/entities/class.entity';
 import { Subject } from '../subjects/entities/subject.entity';
@@ -28,6 +29,7 @@ import { ScheduleGeneratorService } from './services/schedule-generator.service'
       NonTeachingSlot,
       TeacherAvailability,
       TimetableEntry,
+      TimetablePublication,
       User,
       ClassEntity,
       Subject,

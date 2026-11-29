@@ -51,6 +51,7 @@ import {
   TimetablePdfResult,
   SchoolDaySchedulePreviewResult,
   SchoolDayScheduleGenerationResult,
+  TimetablePublicationStatus,
 } from '../dto/timetable-results.dto';
 
 const ADMIN_ROLES = [
@@ -457,6 +458,41 @@ export class TimetableResolver {
       teacherId,
       roomId,
     });
+  }
+
+  @Query(() => TimetablePublicationStatus)
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(...ADMIN_ROLES)
+  @RequirePermission(AppResource.TIMETABLE, PermissionAction.READ)
+  timetablePublicationStatus(
+    @Args('termId') termId: string,
+    @Args('classId') classId: string,
+    @CurrentUser() user: { schoolId: string },
+  ) {
+    return this.timetableService.getTimetablePublicationStatus(
+      user.schoolId,
+      termId,
+      classId,
+    );
+  }
+
+  @Mutation(() => TimetablePublicationStatus)
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(...ADMIN_ROLES)
+  @RequirePermission(AppResource.TIMETABLE, PermissionAction.UPDATE)
+  setTimetablePublished(
+    @Args('termId') termId: string,
+    @Args('classId') classId: string,
+    @Args('published') published: boolean,
+    @CurrentUser() user: { schoolId: string; sub: string },
+  ) {
+    return this.timetableService.setTimetablePublished(
+      user.schoolId,
+      termId,
+      classId,
+      published,
+      user.sub,
+    );
   }
 
   @Mutation(() => TimetableMutationResult)

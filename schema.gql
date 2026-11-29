@@ -2135,6 +2135,7 @@ type Mutation {
   setGuardianAccessPolicyEnabled(enabled: Boolean!, id: String!): GuardianAccessPolicy!
   setGuardianGroupActive(active: Boolean!, id: String!): GuardianGroup!
   setPermissionGroupPermissions(input: SetPermissionGroupPermissionsInput!, schoolId: String): [PermissionGroupPermission!]!
+  setTimetablePublished(classId: String!, published: Boolean!, termId: String!): TimetablePublicationStatus!
   setUserPermission(action: PermissionAction, effect: PermissionEffect, input: SetUserPermissionInput, resource: AppResource, schoolId: String, userId: String): UserPermission!
   singleUpload(file: Upload!, folder: String!): UploadResult!
   submitForAdminReview(resultSheetId: String!): ResultSheet!
@@ -2755,6 +2756,7 @@ type Query {
   term(id: String!): Term
   termsBySession(sessionId: String!): [Term!]!
   timetableEntries(classId: String, roomId: String, teacherId: String, termId: String!): [TimetableEntry!]!
+  timetablePublicationStatus(classId: String!, termId: String!): TimetablePublicationStatus!
   unmarkedClasses(date: String!): [ClassEntity!]!
   user(id: String!): User!
   userEffectivePermissions(schoolId: String, userId: String!): [EffectivePermission!]!
@@ -3641,6 +3643,13 @@ type TimetableMutationResult {
 type TimetablePdfResult {
   html: String!
   title: String!
+}
+
+type TimetablePublicationStatus {
+  classId: String!
+  isPublished: Boolean!
+  publishedAt: String
+  termId: String!
 }
 
 input UpdateAnnouncementInput {

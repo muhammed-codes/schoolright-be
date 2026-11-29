@@ -20,6 +20,7 @@ import { Period } from '../entities/period.entity';
 import { NonTeachingSlot } from '../entities/non-teaching-slot.entity';
 import { TeacherAvailability } from '../entities/teacher-availability.entity';
 import { TimetableEntry } from '../entities/timetable-entry.entity';
+import { TimetablePublication } from '../entities/timetable-publication.entity';
 import { User } from '../../users/entities/user.entity';
 import { ClassEntity } from '../../classes/entities/class.entity';
 import { Subject } from '../../subjects/entities/subject.entity';
@@ -29,6 +30,7 @@ import { StudentParent } from '../../students/entities/student-parent.entity';
 import { Term } from '../../terms/entities/term.entity';
 import { School } from '../../schools/entities/school.entity';
 import { UserRole } from '../../common/enums/role.enum';
+import { TermStatus } from '../../common/enums/term-status.enum';
 import {
   AvailabilitySource,
   ApprovalStatus,
@@ -92,6 +94,8 @@ export class TimetableService implements OnModuleInit {
     private readonly availabilityRepo: Repository<TeacherAvailability>,
     @InjectRepository(TimetableEntry)
     private readonly entryRepo: Repository<TimetableEntry>,
+    @InjectRepository(TimetablePublication)
+    private readonly publicationRepo: Repository<TimetablePublication>,
     @InjectRepository(User)
     private readonly userRepo: Repository<User>,
     @InjectRepository(ClassEntity)
@@ -1224,6 +1228,79 @@ export class TimetableService implements OnModuleInit {
     return this.populateTeachersForEntries(entries, params.schoolId);
   }
 
+  private async markTimetableDraft(
+    schoolId: string,
+    termId: string,
+    classId: string,
+  ): Promise<void> {
+    const publication = await this.publicationRepo.findOne({
+      where: { schoolId, termId, classId },
+    });
+    if (!publication?.isPublished) return;
+    publication.isPublished = false;
+    publication.publishedAt = null;
+    publication.publishedById = null;
+    await this.publicationRepo.save(publication);
+  }
+
+  async getTimetablePublicationStatus(
+    schoolId: string,
+    termId: string,
+    classId: string,
+  ) {
+    const [term, timetableClass, publication] = await Promise.all([
+      this.termRepo.findOne({ where: { id: termId, schoolId } }),
+      this.classRepo.findOne({ where: { id: classId, schoolId } }),
+      this.publicationRepo.findOne({ where: { schoolId, termId, classId } }),
+    ]);
+    if (!term || !timetableClass) {
+      throw new NotFoundException('Class or term not found');
+    }
+    return {
+      termId,
+      classId,
+      isPublished: !!publication?.isPublished,
+      publishedAt: publication?.publishedAt || null,
+    };
+  }
+
+  async setTimetablePublished(
+    schoolId: string,
+    termId: string,
+    classId: string,
+    published: boolean,
+    publishedById: string,
+  ) {
+    const [term, timetableClass] = await Promise.all([
+      this.termRepo.findOne({ where: { id: termId, schoolId } }),
+      this.classRepo.findOne({ where: { id: classId, schoolId } }),
+    ]);
+    if (!term || !timetableClass) {
+      throw new NotFoundException('Class or term not found');
+    }
+    if (published) {
+      const entryCount = await this.entryRepo.count({
+        where: { schoolId, termId, classId },
+      });
+      if (!entryCount) {
+        throw new BadRequestException('Add timetable lessons before publishing.');
+      }
+    }
+    const publication =
+      (await this.publicationRepo.findOne({ where: { schoolId, termId, classId } })) ||
+      this.publicationRepo.create({ schoolId, termId, classId });
+    publication.isPublished = published;
+    publication.publishedAt = published ? new Date() : null;
+    publication.publishedById = published ? publishedById : null;
+    const saved = await this.publicationRepo.save(publication);
+    return {
+      termId,
+      classId,
+      isPublished: saved.isPublished,
+      publishedAt: saved.publishedAt || null,
+    };
+  }
+
   async createTimetableEntry(
     input: CreateTimetableEntryInput,
     schoolId: string,
@@ -1336,6 +1413,7 @@ export class TimetableService implements OnModuleInit {
       });
       await this.entryRepo.save(secondEntity);
     }
+    await this.markTimetableDraft(schoolId, input.termId, input.classId);
 
     const loaded = await this.entryRepo.findOne({
       where: { id: saved.id },
@@ -1432,6 +1510,7 @@ export class TimetableService implements OnModuleInit {
     existing.isDoublePeriod = targetIsDouble;
 
     const saved = await this.entryRepo.save(existing);
+    await this.markTimetableDraft(schoolId, existing.termId, existing.classId);
     const loaded = await this.entryRepo.findOne({
       where: { id: saved.id },
       relations: [
@@ -1495,6 +1574,7 @@ export class TimetableService implements OnModuleInit {
     }
 
     await this.entryRepo.remove(existing);
+    await this.markTimetableDraft(schoolId, existing.termId, existing.classId);
     return true;
   }
 
@@ -1612,8 +1692,8 @@ export class TimetableService implements OnModuleInit {
     let effectiveTermId = termId;
     if (!effectiveTermId) {
       const activeTerm = await this.termRepo.findOne({
-        where: { schoolId },
-        order: { createdAt: 'DESC' },
+        where: { schoolId, status: TermStatus.ACTIVE },
+        order: { startDate: 'DESC' },
       });
       effectiveTermId = activeTerm?.id;
     }
@@ -1680,13 +1760,29 @@ export class TimetableService implements OnModuleInit {
     let effectiveTermId = termId;
     if (!effectiveTermId) {
       const activeTerm = await this.termRepo.findOne({
-        where: { schoolId },
-        order: { createdAt: 'DESC' },
+        where: { schoolId, status: TermStatus.ACTIVE },
+        order: { startDate: 'DESC' },
       });
       effectiveTermId = activeTerm?.id;
     }
 
     if (!student.currentClassId || !effectiveTermId) {
+      return {
+        student,
+        classEntity: student.currentClass || null,
+        entries: [],
+      };
+    }
+
+    const publication = await this.publicationRepo.findOne({
+      where: {
+        schoolId,
+        termId: effectiveTermId,
+        classId: student.currentClassId,
+        isPublished: true,
+      },
+    });
+    if (!publication) {
       return {
         student,
         classEntity: student.currentClass || null,
