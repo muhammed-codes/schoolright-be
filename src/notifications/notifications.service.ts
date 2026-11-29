@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import Expo, { ExpoPushMessage } from 'expo-server-sdk';
+import Expo, { ExpoPushMessage, ExpoPushTicket } from 'expo-server-sdk';
 import { User } from '../users/entities/user.entity';
 import { Student } from '../students/entities/student.entity';
 import { StudentParent } from '../students/entities/student-parent.entity';
@@ -19,6 +19,13 @@ export class NotificationsService {
   private readonly logger = new Logger(NotificationsService.name);
   private readonly getErrorMessage = (error: unknown) => {
     return error instanceof Error ? error.message : 'Unknown error';
+  };
+  private readonly getTicketFailureReason = (ticket?: ExpoPushTicket) => {
+    if (!ticket) return 'Expo returned no ticket';
+    if (ticket.status === 'ok') return 'Expo rejected the push notification';
+    return ticket.details?.error
+      ? `${ticket.message} (${ticket.details.error})`
+      : ticket.message;
   };
 
   constructor(
@@ -207,8 +214,23 @@ export class NotificationsService {
         title,
         body,
         data,
+        channelId: 'default',
       };
-      await this.expo.sendPushNotificationsAsync([message]);
+      const tickets = await this.expo.sendPushNotificationsAsync([message]);
+      const ticket = tickets[0];
+      if (!ticket || ticket.status === 'error') {
+        if (
+          ticket?.status === 'error' &&
+          ticket.details?.error === 'DeviceNotRegistered'
+        ) {
+          await this.userRepo.update(user.id, { expoPushToken: null });
+        }
+        const failureReason = this.getTicketFailureReason(ticket);
+        this.logger.warn(
+          `Announcement push failed for user ${userId}: ${failureReason}`,
+        );
+        return { status: 'FAILED', failureReason, sentAt: null };
+      }
       return { status: 'SENT', sentAt: new Date() };
     } catch (error) {
       return {

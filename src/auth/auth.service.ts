@@ -17,6 +17,7 @@ import { User } from '../users/entities/user.entity';
 import { School } from '../schools/entities/school.entity';
 import { UserRole } from '../common/enums';
 import { DataSource } from 'typeorm';
+import Expo from 'expo-server-sdk';
 
 @Injectable()
 export class AuthService {
@@ -211,6 +212,9 @@ export class AuthService {
   };
 
   updateExpoPushToken = (userId: string, token: string) => {
+    if (!Expo.isExpoPushToken(token)) {
+      throw new BadRequestException('Invalid Expo push token');
+    }
     return this.usersService
       .update(userId, { expoPushToken: token })
       .then(() => true);

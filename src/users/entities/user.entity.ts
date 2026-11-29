@@ -46,7 +46,7 @@ export class User extends BaseEntity {
 
   @Field({ nullable: true })
   @Column({ nullable: true })
-  expoPushToken!: string;
+  expoPushToken!: string | null;
 
   @Field({ nullable: true })
   @Column({ nullable: true })
