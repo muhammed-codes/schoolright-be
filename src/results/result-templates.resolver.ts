@@ -1,5 +1,5 @@
 import { Resolver, Query, Mutation, Args } from '@nestjs/graphql';
-import { UseGuards, ForbiddenException } from '@nestjs/common';
+import { UseGuards, ForbiddenException, BadRequestException } from '@nestjs/common';
 import { AppResource } from '../access/enums/resource.enum';
 import { PermissionAction } from '../access/enums/permission-action.enum';
 import { JwtAuthGuard, RolesGuard, PermissionGuard } from '../common/guards';
@@ -14,6 +14,15 @@ import {
 } from './dto/result-template.input';
 import { GraphQLJSONObject } from '../common/scalars/json-object.scalar';
 import { ResultTemplateConfig } from './templates/result-template-config.interface';
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const validateUuid = (value: string, field: string): string => {
+  if (!UUID_REGEX.test(value)) {
+    throw new BadRequestException(`Invalid ${field}: "${value}" is not a valid UUID`);
+  }
+  return value;
+};
 
 @Resolver(() => ResultTemplate)
 export class ResultTemplatesResolver {
@@ -150,9 +159,11 @@ export class ResultTemplatesResolver {
         'You are not authorized to assign result templates',
       );
     }
+    const templateId = validateUuid(input.templateId, 'templateId');
+    const classIds = input.classIds.map((id) => validateUuid(id, 'classId'));
     return this.templatesService.assignTemplateToClasses(
-      input.templateId,
-      input.classIds,
+      templateId,
+      classIds,
       Boolean(input.setAsSchoolDefault),
       user.schoolId,
     );

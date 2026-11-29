@@ -354,32 +354,34 @@ export class ResultTemplatesService {
     classIds: string[],
     schoolId: string,
   ) => {
+    const cleanClassIds = classIds.filter(Boolean);
+    const fallbackUuid = '00000000-0000-0000-0000-000000000000';
+    const classIdArray = cleanClassIds.length ? cleanClassIds : [fallbackUuid];
+
     // 1. Remove this template from classes not in classIds
     await this.classRepo
       .createQueryBuilder()
       .update(ClassEntity)
       .set({ resultTemplateId: undefined })
       .where(
-        'schoolId = :schoolId AND resultTemplateId = :templateId AND NOT (id = ANY(:classIds))',
+        'schoolId = :schoolId AND resultTemplateId = :templateId AND NOT (id = ANY(:classIds::uuid[]))',
         {
           schoolId,
           templateId,
-          classIds: classIds.length
-            ? classIds
-            : ['00000000-0000-0000-0000-000000000000'],
+          classIds: classIdArray,
         },
       )
       .execute();
 
     // 2. Set this template on assigned classes
-    if (classIds.length > 0) {
+    if (cleanClassIds.length > 0) {
       await this.classRepo
         .createQueryBuilder()
         .update(ClassEntity)
         .set({ resultTemplateId: templateId })
-        .where('schoolId = :schoolId AND id = ANY(:classIds)', {
+        .where('schoolId = :schoolId AND id = ANY(:classIds::uuid[])', {
           schoolId,
-          classIds,
+          classIds: cleanClassIds,
         })
         .execute();
     }
