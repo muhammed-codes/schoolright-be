@@ -886,7 +886,10 @@ export class FeesService {
       const isFinanceOwner =
         role === UserRole.SCHOOL_ADMIN ||
         role === UserRole.BURSAR ||
-        role === UserRole.SUPER_ADMIN;
+        role === UserRole.SUPER_ADMIN ||
+        role === UserRole.PRINCIPAL ||
+        role === UserRole.VICE_PRINCIPAL ||
+        role === UserRole.HEAD_TEACHER;
       if (!isFinanceOwner) {
         const cfg = await this.visibilityRepo.findOne({
           where: { schoolId, role },
@@ -1027,7 +1030,10 @@ export class FeesService {
       const isFinanceOwner =
         role === UserRole.SCHOOL_ADMIN ||
         role === UserRole.BURSAR ||
-        role === UserRole.SUPER_ADMIN;
+        role === UserRole.SUPER_ADMIN ||
+        role === UserRole.PRINCIPAL ||
+        role === UserRole.VICE_PRINCIPAL ||
+        role === UserRole.HEAD_TEACHER;
       if (!isFinanceOwner) {
         const cfg = await this.visibilityRepo.findOne({
           where: { schoolId, role },
@@ -1186,7 +1192,10 @@ export class FeesService {
       const isFinanceOwner =
         role === UserRole.SCHOOL_ADMIN ||
         role === UserRole.BURSAR ||
-        role === UserRole.SUPER_ADMIN;
+        role === UserRole.SUPER_ADMIN ||
+        role === UserRole.PRINCIPAL ||
+        role === UserRole.VICE_PRINCIPAL ||
+        role === UserRole.HEAD_TEACHER;
       if (!isFinanceOwner) {
         const cfg = await this.visibilityRepo.findOne({
           where: { schoolId, role },
@@ -2888,7 +2897,10 @@ export class FeesService {
     const isFinanceOwner =
       userRole === UserRole.SCHOOL_ADMIN ||
       userRole === UserRole.BURSAR ||
-      userRole === UserRole.SUPER_ADMIN;
+      userRole === UserRole.SUPER_ADMIN ||
+      userRole === UserRole.PRINCIPAL ||
+      userRole === UserRole.VICE_PRINCIPAL ||
+      userRole === UserRole.HEAD_TEACHER;
 
     if (isFinanceOwner) {
       return this.getClassInvoices(classId, schoolId, sessionId, termId);
