@@ -677,7 +677,7 @@ export class StudentsService {
     return this.studentsRepository
       .findOne({
         where: { id, schoolId },
-        relations: ['currentClass'],
+        relations: ['currentClass', 'admissionClass'],
       })
       .then((student) => {
         if (!student) throw new NotFoundException('Student not found');
