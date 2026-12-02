@@ -1345,9 +1345,11 @@ export class FeesService {
         status = InvoiceStatus.OPEN;
       }
 
-      if (status === InvoiceStatus.PAID) paidCount++;
-      else if (status === InvoiceStatus.PARTIALLY_PAID) partiallyPaidCount++;
-      else openCount++;
+      if (studentInvoices.length > 0) {
+        if (status === InvoiceStatus.PAID) paidCount++;
+        else if (status === InvoiceStatus.PARTIALLY_PAID) partiallyPaidCount++;
+        else openCount++;
+      }
 
       totalBilled += sBilled;
       totalPaid += sPaid;
@@ -1445,9 +1447,13 @@ export class FeesService {
 
     let filteredLedgers = allStudentLedgers;
     if (statusFilter) {
-      filteredLedgers = filteredLedgers.filter(
-        (sl) => sl.status === statusFilter,
-      );
+      filteredLedgers = filteredLedgers.filter((sl) => {
+        if (sl.status !== statusFilter) return false;
+        if (statusFilter === InvoiceStatus.OPEN) {
+          return (sl.invoices?.length ?? 0) > 0;
+        }
+        return true;
+      });
     }
 
     if (search && search.trim()) {
