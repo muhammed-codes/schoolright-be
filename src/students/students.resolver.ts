@@ -16,6 +16,7 @@ import { JwtAuthGuard, RolesGuard, PermissionGuard } from '../common/guards';
 import { CurrentUser, RequirePermission, Roles } from '../common/decorators';
 import { Gender, StudentStatus, UserRole } from '../common/enums';
 import {
+  LEADERSHIP_ROLES,
   SCHOOL_STAFF_ROLES,
   TEACHER_ROLES,
 } from '../common/constants/roles.constant';
@@ -243,7 +244,7 @@ export class StudentsResolver {
 
   @Mutation(() => BulkImportResult)
   @UseGuards(JwtAuthGuard, RolesGuard, PermissionGuard)
-  @Roles(...SCHOOL_STAFF_ROLES)
+  @Roles(...LEADERSHIP_ROLES)
   @RequirePermission(AppResource.STUDENTS, PermissionAction.CREATE)
   bulkImportStudents(
     @Args('students', { type: () => [CreateStudentInput] })
@@ -314,7 +315,7 @@ export class StudentsResolver {
 
   @Mutation(() => PromotionResult)
   @UseGuards(JwtAuthGuard, RolesGuard, PermissionGuard)
-  @Roles(...SCHOOL_STAFF_ROLES)
+  @Roles(...LEADERSHIP_ROLES)
   @RequirePermission(AppResource.STUDENTS, PermissionAction.UPDATE)
   promoteStudents(
     @Args('input') input: PromoteStudentsInput,
