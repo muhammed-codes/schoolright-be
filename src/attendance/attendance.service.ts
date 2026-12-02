@@ -494,13 +494,7 @@ export class AttendanceService {
       return classes.map((c) => c.id);
     }
     if (role === UserRole.SUBJECT_TEACHER) {
-      const rows = await this.classRepo.manager.query<
-        Array<{ classId: string }>
-      >(
-        'SELECT DISTINCT "classId" FROM class_subjects WHERE "schoolId" = $1 AND ("subjectTeacherId" = $2 OR $2 = ANY("teacherIds"))',
-        [schoolId, userId],
-      );
-      return rows.map((r) => r.classId);
+      return [];
     }
     return null;
   }
