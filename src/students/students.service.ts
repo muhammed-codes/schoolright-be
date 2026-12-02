@@ -174,7 +174,8 @@ export class StudentsService {
                   lga: input.lga,
                   status: input.status,
                   dateOfAdmission: input.dateOfAdmission,
-                  admissionClassId: input.admissionClassId,
+                  admissionClassId:
+                    input.admissionClassId?.trim() || input.classId,
                   currentClassId: input.classId,
                   address: input.address,
                   medicalInfo: input.medicalInfo,
@@ -313,7 +314,8 @@ export class StudentsService {
         updateData.dateOfAdmission = input.dateOfAdmission;
       }
       if (input.admissionClassId !== undefined) {
-        updateData.admissionClassId = input.admissionClassId;
+        updateData.admissionClassId =
+          input.admissionClassId?.trim() || undefined;
       }
       if (input.address !== undefined) {
         updateData.address = input.address;
@@ -493,7 +495,7 @@ export class StudentsService {
         lga: input.lga,
         status: input.status,
         dateOfAdmission: input.dateOfAdmission,
-        admissionClassId: input.admissionClassId,
+        admissionClassId: input.admissionClassId?.trim() || input.classId,
         currentClassId: input.classId,
         address: input.address,
         medicalInfo: input.medicalInfo,
