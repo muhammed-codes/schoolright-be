@@ -207,6 +207,156 @@ export class ResultsService {
     return studentResults;
   };
 
+  /**
+   * Keeps an unpublished result sheet in step with its class: students who
+   * joined the class get a result row, subjects newly assigned to the class get
+   * a score row for every student, and empty rows for students or subjects that
+   * left the class are removed. Rows that already hold scores or remarks are
+   * never deleted. Published and archived sheets are left untouched.
+   */
+  syncUnpublishedSheetWithClass = async (
+    resultSheetId: string,
+    schoolId: string,
+    actorUserId?: string,
+  ): Promise<void> => {
+    await this.dataSource.transaction(async (manager) => {
+      await manager.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
+        resultSheetId,
+      ]);
+      const sheet = await manager.findOne(ResultSheet, {
+        where: { id: resultSheetId, schoolId },
+      });
+      if (!sheet || sheet.status === ResultStatus.PUBLISHED || sheet.isArchived)
+        return;
+
+      const [classStudents, classSubjects, studentResults] = await Promise.all([
+        manager.find(Student, {
+          where: { currentClassId: sheet.classId, schoolId, isArchived: false },
+        }),
+        manager.find(ClassSubject, { where: { classId: sheet.classId } }),
+        manager.find(StudentResult, {
+          where: { resultSheetId },
+          relations: ['subjectScores'],
+        }),
+      ]);
+
+      const activeStudentIds = new Set(
+        classStudents
+          .filter((student) => !this.isExcludedFromUnpublishedResults(student))
+          .map((student) => student.id),
+      );
+      const subjectIds = [...new Set(classSubjects.map((cs) => cs.subjectId))];
+      const subjectIdSet = new Set(subjectIds);
+
+      const hasEntries = (ss: SubjectScore) =>
+        (ss.totalScore !== null && ss.totalScore !== undefined) ||
+        (ss.scores?.length ?? 0) > 0 ||
+        Boolean(ss.teacherRemark);
+
+      const enteredBy =
+        actorUserId ||
+        sheet.createdByUserId ||
+        sheet.approvedByUserId ||
+        studentResults
+          .flatMap((sr) => sr.subjectScores || [])
+          .find((ss) => ss.enteredByUserId)?.enteredByUserId;
+
+      const scoresToDelete: SubjectScore[] = [];
+      const resultsToDelete: StudentResult[] = [];
+      const scoresToCreate: Partial<SubjectScore>[] = [];
+      const newScoreRows = (studentResultId: string, subjects: string[]) => {
+        if (!enteredBy) return;
+        subjects.forEach((subjectId) =>
+          scoresToCreate.push({
+            studentResultId,
+            subjectId,
+            resultSheetId,
+            enteredByUserId: enteredBy,
+            isSubmitted: false,
+          }),
+        );
+      };
+
+      const studentsWithRows = new Set<string>();
+      for (const sr of studentResults) {
+        studentsWithRows.add(sr.studentId);
+        const scores = sr.subjectScores || [];
+        if (!activeStudentIds.has(sr.studentId)) {
+          const untouched =
+            !scores.some(hasEntries) &&
+            !sr.classTeacherRemark &&
+            !sr.principalRemark;
+          // Withdrawn/graduated students stay hidden by the read filters so
+          // their rows survive a status change back to active.
+          const stillInClass = classStudents.some((s) => s.id === sr.studentId);
+          if (untouched && !stillInClass) {
+            scoresToDelete.push(...scores);
+            resultsToDelete.push(sr);
+          }
+          continue;
+        }
+        scores
+          .filter((ss) => !subjectIdSet.has(ss.subjectId) && !hasEntries(ss))
+          .forEach((ss) => scoresToDelete.push(ss));
+        const existingSubjects = new Set(scores.map((ss) => ss.subjectId));
+        newScoreRows(
+          sr.id,
+          subjectIds.filter((subjectId) => !existingSubjects.has(subjectId)),
+        );
+      }
+
+      const newStudentIds = [...activeStudentIds].filter(
+        (studentId) => !studentsWithRows.has(studentId),
+      );
+      if (newStudentIds.length > 0) {
+        const created = await manager.save(
+          StudentResult,
+          newStudentIds.map((studentId) =>
+            manager.create(StudentResult, {
+              resultSheetId,
+              studentId,
+              schoolId: sheet.schoolId,
+            }),
+          ),
+        );
+        created.forEach((sr) => newScoreRows(sr.id, subjectIds));
+      }
+
+      if (scoresToDelete.length > 0) {
+        await manager.delete(SubjectScore, {
+          id: In(scoresToDelete.map((ss) => ss.id)),
+        });
+      }
+      if (resultsToDelete.length > 0) {
+        await manager.delete(StudentResult, {
+          id: In(resultsToDelete.map((sr) => sr.id)),
+        });
+      }
+      if (scoresToCreate.length > 0) {
+        await manager.save(
+          SubjectScore,
+          scoresToCreate.map((row) => manager.create(SubjectScore, row)),
+        );
+      }
+    });
+  };
+
+  private syncUnpublishedSheets = async (
+    sheets: Pick<ResultSheet, 'id' | 'status' | 'isArchived'>[],
+    schoolId: string,
+    actorUserId?: string,
+  ) => {
+    for (const sheet of sheets) {
+      if (sheet.status !== ResultStatus.PUBLISHED && !sheet.isArchived) {
+        await this.syncUnpublishedSheetWithClass(
+          sheet.id,
+          schoolId,
+          actorUserId,
+        );
+      }
+    }
+  };
+
   createResultSheet = (
     input: CreateResultSheetInput,
     userId: string,
@@ -399,6 +549,7 @@ export class ResultsService {
     userId: string,
   ) => {
     this.assertSheetIsEditable(sheet);
+    await this.syncUnpublishedSheetWithClass(sheet.id, sheet.schoolId, userId);
     const effectiveSubjectId = await this.resolveSubjectId(
       input.subjectId,
       sheet.classId,
@@ -930,6 +1081,7 @@ export class ResultsService {
     userId: string,
     role: UserRole,
   ) => {
+    await this.syncUnpublishedSheetWithClass(id, schoolId, userId);
     const sheet = await this.resultSheetRepo.findOne({
       where: { id, schoolId },
       relations: [
@@ -1026,6 +1178,13 @@ export class ResultsService {
     termId: string,
     schoolId: string,
   ) => {
+    await this.syncUnpublishedSheets(
+      await this.resultSheetRepo.find({
+        where: { classId, termId, schoolId },
+        select: ['id', 'status', 'isArchived'],
+      }),
+      schoolId,
+    );
     const sheets = await this.resultSheetRepo.find({
       where: { classId, termId, schoolId },
       relations: [
@@ -1091,6 +1250,14 @@ export class ResultsService {
       if (status) where.status = status;
       if (termId) where.termId = termId;
       if (classId) where.classId = classId;
+      await this.syncUnpublishedSheets(
+        await this.resultSheetRepo.find({
+          where,
+          select: ['id', 'status', 'isArchived'],
+        }),
+        schoolId,
+        userId,
+      );
       return this.resultSheetRepo.find({
         where,
         relations: [
@@ -2053,6 +2220,7 @@ export class ResultsService {
     if (!sheet) {
       return { items: [], total: 0, hasMore: false };
     }
+    await this.syncUnpublishedSheetWithClass(sheet.id, schoolId);
 
     const singleSubjectMax =
       (sheet.scoreComponents || []).reduce(
@@ -2377,6 +2545,7 @@ export class ResultsService {
         subjects: [],
       };
     }
+    await this.syncUnpublishedSheetWithClass(sheet.id, schoolId, userId);
 
     const rosterQuery = this.studentResultRepo
       .createQueryBuilder('sr')

@@ -40,7 +40,7 @@ describe('ResultsService withdrawn & graduated visibility rules', () => {
       {} as never,
       {} as never,
       {} as never,
-      {} as never,
+      { transaction: jest.fn().mockResolvedValue(undefined) } as never,
     );
     return { service, resultSheetRepo };
   };
