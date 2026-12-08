@@ -40,6 +40,7 @@ import {
   ResultStatus,
   TermStatus,
   GradingSystem,
+  StudentStatus,
 } from '../common/enums';
 import { calculateGrade } from './utils/grading.util';
 import { createMetricStat } from '../common/dto/metric-stat.type';
@@ -53,6 +54,18 @@ import { TEACHER_ROLES } from '../common/constants/roles.constant';
 
 @Injectable()
 export class ResultsService {
+  private readonly excludedUnpublishedStatuses = [
+    StudentStatus.WITHDRAWN,
+    StudentStatus.GRADUATED,
+  ];
+
+  private isExcludedFromUnpublishedResults(student?: Student | null): boolean {
+    if (!student) return false;
+    return (
+      Boolean(student.isArchived) ||
+      this.excludedUnpublishedStatuses.includes(student.status)
+    );
+  }
   constructor(
     @InjectRepository(ResultSheet)
     private readonly resultSheetRepo: Repository<ResultSheet>,
@@ -249,7 +262,10 @@ export class ResultsService {
                 isArchived: false,
               },
             })
-            .then((students) => {
+            .then((allClassStudents) => {
+              const students = allClassStudents.filter(
+                (student) => !this.isExcludedFromUnpublishedResults(student),
+              );
               const studentResults = students.map((student) =>
                 manager.create(StudentResult, {
                   resultSheetId: savedSheet.id,
@@ -991,6 +1007,10 @@ export class ResultsService {
           }
         });
       });
+    } else {
+      sheet.studentResults = (sheet.studentResults || []).filter(
+        (sr) => !this.isExcludedFromUnpublishedResults(sr.student),
+      );
     }
 
     this.applyComputedMetrics(
@@ -1001,12 +1021,12 @@ export class ResultsService {
     return sheet;
   };
 
-  getResultSheetsByClass = (
+  getResultSheetsByClass = async (
     classId: string,
     termId: string,
     schoolId: string,
   ) => {
-    return this.resultSheetRepo.find({
+    const sheets = await this.resultSheetRepo.find({
       where: { classId, termId, schoolId },
       relations: [
         'classEntity',
@@ -1017,10 +1037,18 @@ export class ResultsService {
       ],
       order: { createdAt: 'DESC' },
     });
+    return sheets.map((sheet) => {
+      if (sheet.status !== ResultStatus.PUBLISHED) {
+        sheet.studentResults = (sheet.studentResults || []).filter(
+          (sr) => !this.isExcludedFromUnpublishedResults(sr.student),
+        );
+      }
+      return sheet;
+    });
   };
 
-  getPendingApprovals = (schoolId: string) => {
-    return this.resultSheetRepo.find({
+  getPendingApprovals = async (schoolId: string) => {
+    const sheets = await this.resultSheetRepo.find({
       where: { schoolId, status: ResultStatus.PENDING_PRINCIPAL_APPROVAL },
       relations: [
         'classEntity',
@@ -1030,6 +1058,12 @@ export class ResultsService {
         'studentResults.subjectScores',
       ],
       order: { createdAt: 'DESC' },
+    });
+    return sheets.map((sheet) => {
+      sheet.studentResults = (sheet.studentResults || []).filter(
+        (sr) => !this.isExcludedFromUnpublishedResults(sr.student),
+      );
+      return sheet;
     });
   };
 
@@ -1782,9 +1816,20 @@ export class ResultsService {
     if (subjectId && subjectId !== 'ALL') {
       const scores = await this.subjectScoreRepo.find({
         where: { resultSheetId: sheet.id, subjectId },
+        relations: ['studentResult', 'studentResult.student'],
       });
 
-      const validScores = scores.filter(
+      const visibleScores =
+        sheet.status === ResultStatus.PUBLISHED
+          ? scores
+          : scores.filter(
+              (s) =>
+                !this.isExcludedFromUnpublishedResults(
+                  s.studentResult?.student,
+                ),
+            );
+
+      const validScores = visibleScores.filter(
         (s) => typeof s.totalScore === 'number' && s.totalScore !== null,
       );
 
@@ -1875,10 +1920,17 @@ export class ResultsService {
     } else {
       const studentResults = await this.studentResultRepo.find({
         where: { resultSheetId: sheet.id },
-        relations: ['subjectScores'],
+        relations: ['subjectScores', 'student'],
       });
 
-      const validResults = studentResults.filter(
+      const visibleResults =
+        sheet.status === ResultStatus.PUBLISHED
+          ? studentResults
+          : studentResults.filter(
+              (sr) => !this.isExcludedFromUnpublishedResults(sr.student),
+            );
+
+      const validResults = visibleResults.filter(
         (sr) => typeof sr.totalScore === 'number' && sr.totalScore > 0,
       );
 
@@ -2017,6 +2069,13 @@ export class ResultsService {
         .where('ss.resultSheetId = :resultSheetId', { resultSheetId: sheet.id })
         .andWhere('ss.subjectId = :subjectId', { subjectId });
 
+      if (sheet.status !== ResultStatus.PUBLISHED) {
+        qb.andWhere(
+          '(student.isArchived = false AND (student.status IS NULL OR student.status NOT IN (:...excludedStatuses)))',
+          { excludedStatuses: this.excludedUnpublishedStatuses },
+        );
+      }
+
       if (search && search.trim()) {
         const term = `%${search.trim().toLowerCase()}%`;
         qb.andWhere(
@@ -2131,6 +2190,13 @@ export class ResultsService {
         .where('sr.resultSheetId = :resultSheetId', {
           resultSheetId: sheet.id,
         });
+
+      if (sheet.status !== ResultStatus.PUBLISHED) {
+        qb.andWhere(
+          '(student.isArchived = false AND (student.status IS NULL OR student.status NOT IN (:...excludedStatuses)))',
+          { excludedStatuses: this.excludedUnpublishedStatuses },
+        );
+      }
 
       if (search && search.trim()) {
         const term = `%${search.trim().toLowerCase()}%`;
@@ -2317,6 +2383,12 @@ export class ResultsService {
       .innerJoin('sr.student', 'student')
       .where('sr.resultSheetId = :resultSheetId', { resultSheetId: sheet.id })
       .andWhere('sr.schoolId = :schoolId', { schoolId });
+    if (sheet.status !== ResultStatus.PUBLISHED) {
+      rosterQuery.andWhere(
+        '(student.isArchived = false AND (student.status IS NULL OR student.status NOT IN (:...excludedStatuses)))',
+        { excludedStatuses: this.excludedUnpublishedStatuses },
+      );
+    }
     if (search?.trim()) {
       rosterQuery.andWhere(
         '(LOWER(student.firstName) LIKE :search OR LOWER(student.middleName) LIKE :search OR LOWER(student.lastName) LIKE :search OR LOWER(student.admissionNumber) LIKE :search)',

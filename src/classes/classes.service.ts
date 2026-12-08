@@ -347,20 +347,26 @@ export class ClassesService {
     const skip = (page - 1) * limit;
 
     const queryBuilder = this.classesRepository
-      .createQueryBuilder('class')
-      .leftJoinAndSelect('class.classTeacher', 'classTeacher')
-      .leftJoinAndSelect('class.classSubjects', 'classSubjects')
+      .createQueryBuilder('cls')
+      .leftJoinAndSelect('cls.classTeacher', 'classTeacher')
+      .leftJoinAndSelect('cls.classSubjects', 'classSubjects')
       .leftJoinAndSelect('classSubjects.subject', 'subject')
       .leftJoinAndSelect('classSubjects.subjectTeacher', 'subjectTeacher')
-      .where('class.schoolId = :schoolId', { schoolId });
+      .where('cls.schoolId = :schoolId', { schoolId });
     if (search?.trim()) {
-      queryBuilder.andWhere('class.name ILIKE :search', {
-        search: `%${search.trim()}%`,
-      });
+      const trimmed = search.trim();
+      const compact = trimmed.replace(/[\s-]+/g, '');
+      queryBuilder.andWhere(
+        `(cls.name ILIKE :search OR REPLACE(REPLACE(cls.name, ' ', ''), '-', '') ILIKE :compactSearch OR classTeacher."firstName" ILIKE :search OR classTeacher."lastName" ILIKE :search)`,
+        {
+          search: `%${trimmed}%`,
+          compactSearch: `%${compact}%`,
+        },
+      );
     }
 
     return queryBuilder
-      .orderBy('class.name', 'ASC')
+      .orderBy('cls.name', 'ASC')
       .skip(skip)
       .take(limit)
       .getManyAndCount()
@@ -444,10 +450,14 @@ export class ClassesService {
     const skip = (page - 1) * limit;
 
     return this.getClassesForTeacher(teacherId, schoolId, role).then((all) => {
-      const filtered = search?.trim()
-        ? all.filter((c) =>
-            c.name.toLowerCase().includes(search.trim().toLowerCase()),
-          )
+      const trimmed = search?.trim().toLowerCase() || '';
+      const compact = trimmed.replace(/[\s-]+/g, '');
+      const filtered = trimmed
+        ? all.filter((c) => {
+            const nameLower = c.name.toLowerCase();
+            const nameCompact = nameLower.replace(/[\s-]+/g, '');
+            return nameLower.includes(trimmed) || nameCompact.includes(compact);
+          })
         : all;
       return this.enrichWithStudentCounts(filtered, schoolId).then(
         (enriched) => ({

@@ -886,7 +886,10 @@ export class FeesService {
       const isFinanceOwner =
         role === UserRole.SCHOOL_ADMIN ||
         role === UserRole.BURSAR ||
-        role === UserRole.SUPER_ADMIN;
+        role === UserRole.SUPER_ADMIN ||
+        role === UserRole.PRINCIPAL ||
+        role === UserRole.VICE_PRINCIPAL ||
+        role === UserRole.HEAD_TEACHER;
       if (!isFinanceOwner) {
         const cfg = await this.visibilityRepo.findOne({
           where: { schoolId, role },
@@ -1027,7 +1030,10 @@ export class FeesService {
       const isFinanceOwner =
         role === UserRole.SCHOOL_ADMIN ||
         role === UserRole.BURSAR ||
-        role === UserRole.SUPER_ADMIN;
+        role === UserRole.SUPER_ADMIN ||
+        role === UserRole.PRINCIPAL ||
+        role === UserRole.VICE_PRINCIPAL ||
+        role === UserRole.HEAD_TEACHER;
       if (!isFinanceOwner) {
         const cfg = await this.visibilityRepo.findOne({
           where: { schoolId, role },
@@ -1186,7 +1192,10 @@ export class FeesService {
       const isFinanceOwner =
         role === UserRole.SCHOOL_ADMIN ||
         role === UserRole.BURSAR ||
-        role === UserRole.SUPER_ADMIN;
+        role === UserRole.SUPER_ADMIN ||
+        role === UserRole.PRINCIPAL ||
+        role === UserRole.VICE_PRINCIPAL ||
+        role === UserRole.HEAD_TEACHER;
       if (!isFinanceOwner) {
         const cfg = await this.visibilityRepo.findOne({
           where: { schoolId, role },
@@ -1345,9 +1354,11 @@ export class FeesService {
         status = InvoiceStatus.OPEN;
       }
 
-      if (status === InvoiceStatus.PAID) paidCount++;
-      else if (status === InvoiceStatus.PARTIALLY_PAID) partiallyPaidCount++;
-      else openCount++;
+      if (studentInvoices.length > 0) {
+        if (status === InvoiceStatus.PAID) paidCount++;
+        else if (status === InvoiceStatus.PARTIALLY_PAID) partiallyPaidCount++;
+        else openCount++;
+      }
 
       totalBilled += sBilled;
       totalPaid += sPaid;
@@ -1445,9 +1456,13 @@ export class FeesService {
 
     let filteredLedgers = allStudentLedgers;
     if (statusFilter) {
-      filteredLedgers = filteredLedgers.filter(
-        (sl) => sl.status === statusFilter,
-      );
+      filteredLedgers = filteredLedgers.filter((sl) => {
+        if (sl.status !== statusFilter) return false;
+        if (statusFilter === InvoiceStatus.OPEN) {
+          return (sl.invoices?.length ?? 0) > 0;
+        }
+        return true;
+      });
     }
 
     if (search && search.trim()) {
@@ -1860,6 +1875,10 @@ export class FeesService {
     userId: string,
     schoolId: string,
   ): Promise<PaymentSubmissionStudentShare> {
+    if (!Number.isFinite(input.amount) || input.amount <= 0) {
+      throw new BadRequestException('Payment amount must be greater than zero');
+    }
+
     return this.dataSource.transaction(async (manager) => {
       const student = await manager.findOne(Student, {
         where: { id: input.studentId, schoolId, isArchived: false },
@@ -1867,6 +1886,32 @@ export class FeesService {
       });
       if (!student) {
         throw new NotFoundException('Student not found in this school');
+      }
+
+      const studentInvoices = await manager.find(StudentInvoice, {
+        where: { studentId: student.id, schoolId },
+      });
+      if (studentInvoices.length === 0) {
+        throw new BadRequestException(
+          'Cannot record payment: this student has no generated fee invoice. Generate invoices in Fee Setup first.',
+        );
+      }
+
+      const totalOutstanding = studentInvoices.reduce(
+        (sum, inv) =>
+          sum +
+          Math.max(0, inv.balance ?? inv.totalAmount - (inv.totalPaid || 0)),
+        0,
+      );
+      if (totalOutstanding <= 0) {
+        throw new BadRequestException(
+          'Cannot record payment: this student has no outstanding fee balance.',
+        );
+      }
+      if (input.amount > totalOutstanding) {
+        throw new BadRequestException(
+          `Payment amount (${input.amount}) exceeds the student's outstanding fee balance (${totalOutstanding}).`,
+        );
       }
 
       // Create PaymentSubmissionBatch with the recording staff/admin userId as submitter
@@ -2262,6 +2307,12 @@ export class FeesService {
 
         await this.recalculateInvoice(manager, invoice.id, schoolId);
       }
+    }
+
+    if (share.amount > 0 && remainingToAllocate >= share.amount) {
+      throw new BadRequestException(
+        'Cannot apply payment: this student has no open fee invoice balance to allocate against.',
+      );
     }
   }
 
@@ -2846,7 +2897,10 @@ export class FeesService {
     const isFinanceOwner =
       userRole === UserRole.SCHOOL_ADMIN ||
       userRole === UserRole.BURSAR ||
-      userRole === UserRole.SUPER_ADMIN;
+      userRole === UserRole.SUPER_ADMIN ||
+      userRole === UserRole.PRINCIPAL ||
+      userRole === UserRole.VICE_PRINCIPAL ||
+      userRole === UserRole.HEAD_TEACHER;
 
     if (isFinanceOwner) {
       return this.getClassInvoices(classId, schoolId, sessionId, termId);

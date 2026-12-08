@@ -174,7 +174,8 @@ export class StudentsService {
                   lga: input.lga,
                   status: input.status,
                   dateOfAdmission: input.dateOfAdmission,
-                  admissionClassId: input.admissionClassId,
+                  admissionClassId:
+                    input.admissionClassId?.trim() || input.classId,
                   currentClassId: input.classId,
                   address: input.address,
                   medicalInfo: input.medicalInfo,
@@ -308,12 +309,24 @@ export class StudentsService {
       }
       if (input.status !== undefined) {
         updateData.status = input.status;
+        if (
+          input.status === StudentStatus.WITHDRAWN ||
+          input.status === StudentStatus.GRADUATED
+        ) {
+          updateData.isArchived = true;
+        } else if (
+          input.status === StudentStatus.ACTIVE ||
+          input.status === StudentStatus.SUSPENDED
+        ) {
+          updateData.isArchived = false;
+        }
       }
       if (input.dateOfAdmission !== undefined) {
         updateData.dateOfAdmission = input.dateOfAdmission;
       }
       if (input.admissionClassId !== undefined) {
-        updateData.admissionClassId = input.admissionClassId;
+        updateData.admissionClassId =
+          input.admissionClassId?.trim() || undefined;
       }
       if (input.address !== undefined) {
         updateData.address = input.address;
@@ -493,7 +506,7 @@ export class StudentsService {
         lga: input.lga,
         status: input.status,
         dateOfAdmission: input.dateOfAdmission,
-        admissionClassId: input.admissionClassId,
+        admissionClassId: input.admissionClassId?.trim() || input.classId,
         currentClassId: input.classId,
         address: input.address,
         medicalInfo: input.medicalInfo,
@@ -663,19 +676,31 @@ export class StudentsService {
     });
   };
 
+  private readonly excludedActiveStatuses = [
+    StudentStatus.WITHDRAWN,
+    StudentStatus.GRADUATED,
+  ];
+
   getStudentsByClass(classId: string, schoolId: string) {
-    return this.studentsRepository.find({
-      where: { currentClassId: classId, schoolId, isArchived: false },
-      relations: ['currentClass'],
-      order: { firstName: 'ASC' },
-    });
+    return this.studentsRepository
+      .createQueryBuilder('student')
+      .leftJoinAndSelect('student.currentClass', 'currentClass')
+      .where('student.currentClassId = :classId', { classId })
+      .andWhere('student.schoolId = :schoolId', { schoolId })
+      .andWhere('student.isArchived = false')
+      .andWhere(
+        '(student.status IS NULL OR student.status NOT IN (:...excludedStatuses))',
+        { excludedStatuses: this.excludedActiveStatuses },
+      )
+      .orderBy('student.firstName', 'ASC')
+      .getMany();
   }
 
   getStudentById(id: string, schoolId: string) {
     return this.studentsRepository
       .findOne({
         where: { id, schoolId },
-        relations: ['currentClass'],
+        relations: ['currentClass', 'admissionClass'],
       })
       .then((student) => {
         if (!student) throw new NotFoundException('Student not found');
@@ -697,7 +722,11 @@ export class StudentsService {
     const builder = this.studentsRepository
       .createQueryBuilder('student')
       .leftJoinAndSelect('student.currentClass', 'currentClass')
-      .where('student.isArchived = :isArchived', { isArchived: false });
+      .where('student.isArchived = :isArchived', { isArchived: false })
+      .andWhere(
+        '(student.status IS NULL OR student.status NOT IN (:...excludedStatuses))',
+        { excludedStatuses: this.excludedActiveStatuses },
+      );
 
     if (schoolId) {
       builder.andWhere('student.schoolId = :schoolId', { schoolId });
@@ -756,10 +785,19 @@ export class StudentsService {
     const builder = this.studentsRepository
       .createQueryBuilder('student')
       .leftJoinAndSelect('student.currentClass', 'currentClass')
-      .where('student.schoolId = :schoolId', { schoolId })
-      .andWhere('student.isArchived = :archived', {
-        archived: options.archived ?? false,
-      });
+      .where('student.schoolId = :schoolId', { schoolId });
+
+    if (options.archived) {
+      builder.andWhere(
+        '(student.isArchived = true OR student.status IN (:...excludedStatuses))',
+        { excludedStatuses: this.excludedActiveStatuses },
+      );
+    } else {
+      builder.andWhere(
+        '(student.isArchived = false AND (student.status IS NULL OR student.status NOT IN (:...excludedStatuses)))',
+        { excludedStatuses: this.excludedActiveStatuses },
+      );
+    }
 
     if (options.classIds) {
       if (options.classIds.length === 0) {
@@ -809,10 +847,19 @@ export class StudentsService {
   ) => {
     const builder = this.studentsRepository
       .createQueryBuilder('student')
-      .where('student.schoolId = :schoolId', { schoolId })
-      .andWhere('student.isArchived = :archived', {
-        archived: options.archived ?? false,
-      });
+      .where('student.schoolId = :schoolId', { schoolId });
+
+    if (options.archived) {
+      builder.andWhere(
+        '(student.isArchived = true OR student.status IN (:...excludedStatuses))',
+        { excludedStatuses: this.excludedActiveStatuses },
+      );
+    } else {
+      builder.andWhere(
+        '(student.isArchived = false AND (student.status IS NULL OR student.status NOT IN (:...excludedStatuses)))',
+        { excludedStatuses: this.excludedActiveStatuses },
+      );
+    }
 
     if (options.classIds) {
       if (options.classIds.length === 0) {
@@ -870,7 +917,12 @@ export class StudentsService {
           isArchived: false,
         })),
       })
-      .then((students) => {
+      .then((foundStudents) => {
+        const students = foundStudents.filter(
+          (s) =>
+            !s.isArchived &&
+            !this.excludedActiveStatuses.includes(s.status),
+        );
         if (students.length === 0) {
           return { promoted: 0, archived: 0 };
         }
@@ -922,10 +974,15 @@ export class StudentsService {
   };
 
   getArchivedStudents = (schoolId: string) => {
-    return this.studentsRepository.find({
-      where: { schoolId, isArchived: true },
-      relations: ['currentClass'],
-      order: { firstName: 'ASC' },
-    });
+    return this.studentsRepository
+      .createQueryBuilder('student')
+      .leftJoinAndSelect('student.currentClass', 'currentClass')
+      .where('student.schoolId = :schoolId', { schoolId })
+      .andWhere(
+        '(student.isArchived = true OR student.status IN (:...excludedStatuses))',
+        { excludedStatuses: this.excludedActiveStatuses },
+      )
+      .orderBy('student.firstName', 'ASC')
+      .getMany();
   };
 }

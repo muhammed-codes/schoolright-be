@@ -312,7 +312,7 @@ export class CommunicationResolver {
 
   @Mutation(() => Boolean)
   @Roles(UserRole.PARENT)
-  @RequirePermission(AppResource.COMMUNICATION, PermissionAction.UPDATE)
+  @RequirePermission(AppResource.COMMUNICATION, PermissionAction.READ)
   markAnnouncementRead(
     @Args('announcementId') announcementId: string,
     @CurrentUser() user: AuthUser,
