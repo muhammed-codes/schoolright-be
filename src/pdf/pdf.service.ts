@@ -29,6 +29,10 @@ import {
   ScoreComponentData,
   SubjectScoreData,
 } from './templates/report-card-data.interface';
+import {
+  resolveEffectiveScoreComponents,
+  resolveSubjectComponentScores,
+} from './utils/component-matching.util';
 
 /* eslint-disable @typescript-eslint/no-implied-eval */
 const importEsmModule = <TModule>(specifier: string): Promise<TModule> =>
@@ -321,12 +325,11 @@ export class PdfService {
             throw new NotFoundException('Term or Session not found');
 
           const subjectMap = new Map(subjects.map((s) => [s.id, s.name]));
-          const fallbackComponents: ScoreComponentData[] = (
-            studentResult.resultSheet?.scoreComponents || []
-          ).map((component) => ({
-            component: component.component,
-            maxScore: component.maxScore,
-          }));
+          const fallbackComponents: ScoreComponentData[] =
+            resolveEffectiveScoreComponents(
+              studentResult.resultSheet?.scoreComponents,
+              (studentResult.subjectScores || []).map((s) => s.scores),
+            );
           const gradingSystem = studentResult.resultSheet?.gradingSystem;
 
           const isSheetPublished =
@@ -350,44 +353,17 @@ export class PdfService {
                 score.totalScore != null,
             )
             .map((score) => {
-              let configuredComponents: ScoreComponentData[] =
-                fallbackComponents.map((component) => ({
-                  component: component.component,
-                  maxScore: component.maxScore,
-                }));
-              if (
-                configuredComponents.length === 0 &&
-                (score.scores || []).length > 0
-              ) {
-                configuredComponents = (score.scores || []).map((cs) => ({
-                  component: cs.component,
-                  maxScore: cs.score > 40 ? 60 : 20,
-                }));
-              }
-              const normalizeComponentKey = (value: string) =>
-                String(value)
-                  .toLowerCase()
-                  .replace(/[\s_-]+/g, '')
-                  .trim();
-              const componentScores = configuredComponents.map(
-                (componentDef) => {
-                  const targetKey = normalizeComponentKey(
-                    componentDef.component,
-                  );
-                  const matchingScore = (score.scores || []).find(
-                    (componentScore) =>
-                      normalizeComponentKey(componentScore.component) ===
-                      targetKey,
-                  );
-                  if (!matchingScore) {
-                    return { ...componentDef, score: null };
-                  }
-                  return {
-                    component: componentDef.component,
-                    maxScore: componentDef.maxScore,
-                    score: this.toSafeNumber(matchingScore.score),
-                  };
-                },
+              const configuredComponents: ScoreComponentData[] =
+                fallbackComponents.length > 0
+                  ? fallbackComponents.map((component) => ({
+                      component: component.component,
+                      maxScore: component.maxScore,
+                    }))
+                  : resolveEffectiveScoreComponents([], [score.scores]);
+              const componentScores = resolveSubjectComponentScores(
+                configuredComponents,
+                score.scores,
+                (value) => this.toSafeNumber(value),
               );
               const subjectMaximum = configuredComponents.reduce(
                 (sum, component) => sum + component.maxScore,
