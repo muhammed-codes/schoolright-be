@@ -96,7 +96,7 @@ describe('ResultsService class broadsheet', () => {
       {} as never,
       {} as never,
       {} as never,
-      {} as never,
+      { transaction: jest.fn().mockResolvedValue(undefined) } as never,
     );
 
     const result = await service.getClassBroadsheet(
