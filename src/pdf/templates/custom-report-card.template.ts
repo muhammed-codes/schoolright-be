@@ -8,6 +8,7 @@ import {
   ResultTableColumnConfig,
   getDefaultResultTemplateConfig,
 } from '../../results/templates/result-template-config.interface';
+import { getComponentMatchScore } from '../utils/component-matching.util';
 
 const esc = (s: unknown): string =>
   String(s ?? '')
@@ -86,12 +87,99 @@ export const generateCustomReportCardHtml = (
   const textColor = tableCfg.textColor || '#14201C';
   const borderColor = tableCfg.borderColor || '#D8D5CB';
 
-  const visibleColumns: ResultTableColumnConfig[] = (tableCfg.columns || [])
+  type ResolvedColumn = ResultTableColumnConfig & {
+    componentIndex?: number;
+  };
+
+  const baseVisibleColumns: ResultTableColumnConfig[] = (tableCfg.columns || [])
     .filter((col) => col.visible)
     .sort((a, b) => a.order - b.order);
 
   // Pagination calculation
   const allSubjects = data.subjectScores || [];
+
+  const effectiveScoreComponents: ScoreComponentData[] =
+    (data.scoreComponents || []).length > 0
+      ? data.scoreComponents
+      : (
+          allSubjects.find((s) => (s.componentScores || []).length > 0)
+            ?.componentScores || []
+        ).map((cs) => ({
+          component: cs.component,
+          maxScore: cs.maxScore,
+        }));
+
+  const formatDynamicComponentLabel = (comp: ScoreComponentData): string => {
+    const cleanName = String(comp.component || '').trim();
+    if (!comp.maxScore || comp.maxScore <= 0) return cleanName;
+    if (/\(\s*\d+(\.\d+)?\s*\)/.test(cleanName)) return cleanName;
+    return `${cleanName} (${comp.maxScore})`;
+  };
+
+  const templateComponentColumns = baseVisibleColumns.filter(
+    (col) => col.type === 'component',
+  );
+
+  // Dynamically replace the template's static component columns with the actual
+  // assessment components configured on the class's ResultSheet, preserving
+  // column position, styling, and any explicitly matching custom labels.
+  const visibleColumns: ResolvedColumn[] = (() => {
+    if (
+      effectiveScoreComponents.length === 0 ||
+      templateComponentColumns.length === 0
+    ) {
+      return baseVisibleColumns;
+    }
+
+    const templateStyleSample = templateComponentColumns[0];
+    const usedTemplateCompIdx = new Set<number>();
+    const dynamicComponentColumns: ResolvedColumn[] =
+      effectiveScoreComponents.map((comp, idx) => {
+        let bestTplIdx = -1;
+        let bestStrength = 0;
+        templateComponentColumns.forEach((tplCol, tIdx) => {
+          if (usedTemplateCompIdx.has(tIdx)) return;
+          const strength = getComponentMatchScore(
+            tplCol.componentKey || tplCol.label,
+            comp.component,
+          );
+          if (strength >= 2 && strength > bestStrength) {
+            bestStrength = strength;
+            bestTplIdx = tIdx;
+          }
+        });
+
+        const matchedTpl =
+          bestTplIdx !== -1 ? templateComponentColumns[bestTplIdx] : undefined;
+        if (bestTplIdx !== -1) usedTemplateCompIdx.add(bestTplIdx);
+
+        return {
+          id: `dynamic_component_${idx}`,
+          type: 'component',
+          label: matchedTpl?.label || formatDynamicComponentLabel(comp),
+          componentKey: comp.component,
+          componentIndex: idx,
+          visible: true,
+          order: idx,
+          align: matchedTpl?.align || templateStyleSample.align || 'center',
+          bold: matchedTpl?.bold ?? templateStyleSample.bold ?? false,
+        };
+      });
+
+    const merged: ResolvedColumn[] = [];
+    let insertedDynamic = false;
+    for (const col of baseVisibleColumns) {
+      if (col.type === 'component') {
+        if (!insertedDynamic) {
+          merged.push(...dynamicComponentColumns);
+          insertedDynamic = true;
+        }
+        continue;
+      }
+      merged.push(col);
+    }
+    return merged;
+  })();
   const maxRows =
     layout.maxSubjectsPerPage > 0 ? layout.maxSubjectsPerPage : 14;
   const subjectPages: SubjectScoreData[][] = [];
@@ -292,26 +380,27 @@ export const generateCustomReportCardHtml = (
                         if (col.type === 'subject') {
                           content = `<span class="subject-name">${esc(subject.name)}</span>`;
                         } else if (col.type === 'component') {
-                          const normalizeKey = (s: string) =>
-                            s
-                              .toLowerCase()
-                              .replace(/[\s_-]+/g, '')
-                              .trim();
-                          const targetKey = normalizeKey(
-                            col.componentKey || col.label || '',
-                          );
-                          const matched = (subject.componentScores || []).find(
-                            (cs) => {
-                              const cKey = normalizeKey(cs.component || '');
-                              return (
-                                cKey === targetKey ||
-                                (cKey.length > 0 &&
-                                  targetKey.length > 0 &&
-                                  (cKey.includes(targetKey) ||
-                                    targetKey.includes(cKey)))
+                          const scoresList = subject.componentScores || [];
+                          let matched =
+                            col.componentIndex !== undefined
+                              ? scoresList[col.componentIndex]
+                              : undefined;
+
+                          if (!matched) {
+                            const targetKey =
+                              col.componentKey || col.label || '';
+                            let bestScore = 0;
+                            for (const cs of scoresList) {
+                              const strength = getComponentMatchScore(
+                                cs.component,
+                                targetKey,
                               );
-                            },
-                          );
+                              if (strength > bestScore) {
+                                bestScore = strength;
+                                matched = cs;
+                              }
+                            }
+                          }
                           content =
                             matched?.score != null
                               ? String(matched.score)
