@@ -44,8 +44,8 @@ export class User extends BaseEntity {
   @Column({ type: 'varchar', nullable: true })
   refreshToken!: string | null;
 
-  @Field({ nullable: true })
-  @Column({ nullable: true })
+  @Field(() => String, { nullable: true })
+  @Column({ type: 'varchar', nullable: true })
   expoPushToken!: string | null;
 
   @Field({ nullable: true })
