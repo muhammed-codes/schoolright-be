@@ -471,7 +471,9 @@ export class PdfService {
             if (
               resolvedTemplate &&
               studentResult.resultSheet &&
-              !studentResult.resultSheet.templateId
+              (studentResult.resultSheet.templateId !== resolvedTemplate.id ||
+                studentResult.resultSheet.templateVersion !==
+                  resolvedTemplate.version)
             ) {
               this.resultSheetRepo
                 .update(studentResult.resultSheet.id, {
@@ -483,8 +485,8 @@ export class PdfService {
             }
 
             const templateConfig =
-              studentResult.resultSheet?.templateConfig ||
-              resolvedTemplate?.config;
+              resolvedTemplate?.config ||
+              studentResult.resultSheet?.templateConfig;
 
             const templateFn = getReportCardTemplate(
               school.defaultReportTemplate,
