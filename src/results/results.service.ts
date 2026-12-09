@@ -836,6 +836,23 @@ export class ResultsService {
       });
   };
 
+  private pruneExcludedStudentsFromSheet = async (
+    resultSheetId: string,
+  ): Promise<void> => {
+    const studentResults = await this.studentResultRepo.find({
+      where: { resultSheetId },
+      relations: ['student'],
+    });
+    const excludedIds = studentResults
+      .filter((sr) => this.isExcludedFromUnpublishedResults(sr.student))
+      .map((sr) => sr.id);
+
+    if (excludedIds.length === 0) return;
+
+    await this.subjectScoreRepo.delete({ studentResultId: In(excludedIds) });
+    await this.studentResultRepo.delete({ id: In(excludedIds) });
+  };
+
   approveResult = (
     resultSheetId: string,
     principalId: string,
@@ -851,12 +868,14 @@ export class ResultsService {
           );
         }
 
-        return this.resultSheetRepo
-          .update(resultSheetId, {
-            status: ResultStatus.PUBLISHED,
-            approvedByUserId: principalId,
-            approvedAt: new Date(),
-          })
+        return this.pruneExcludedStudentsFromSheet(resultSheetId)
+          .then(() =>
+            this.resultSheetRepo.update(resultSheetId, {
+              status: ResultStatus.PUBLISHED,
+              approvedByUserId: principalId,
+              approvedAt: new Date(),
+            }),
+          )
           .then(() =>
             this.subjectScoreRepo.update(
               { resultSheetId },
@@ -885,12 +904,14 @@ export class ResultsService {
             'Result sheet must have all scores submitted before publishing',
           );
         }
-        return this.resultSheetRepo
-          .update(resultSheetId, {
-            status: ResultStatus.PUBLISHED,
-            approvedByUserId: userId,
-            approvedAt: new Date(),
-          })
+        return this.pruneExcludedStudentsFromSheet(resultSheetId)
+          .then(() =>
+            this.resultSheetRepo.update(resultSheetId, {
+              status: ResultStatus.PUBLISHED,
+              approvedByUserId: userId,
+              approvedAt: new Date(),
+            }),
+          )
           .then(() =>
             this.subjectScoreRepo.update(
               { resultSheetId },
@@ -1180,13 +1201,13 @@ export class ResultsService {
   ) => {
     await this.syncUnpublishedSheets(
       await this.resultSheetRepo.find({
-        where: { classId, termId, schoolId },
+        where: { classId, termId, schoolId, isArchived: false },
         select: ['id', 'status', 'isArchived'],
       }),
       schoolId,
     );
     const sheets = await this.resultSheetRepo.find({
-      where: { classId, termId, schoolId },
+      where: { classId, termId, schoolId, isArchived: false },
       relations: [
         'classEntity',
         'term',
@@ -1194,7 +1215,7 @@ export class ResultsService {
         'studentResults.student',
         'studentResults.subjectScores',
       ],
-      order: { createdAt: 'DESC' },
+      order: { updatedAt: 'DESC', createdAt: 'DESC' },
     });
     return sheets.map((sheet) => {
       if (sheet.status !== ResultStatus.PUBLISHED) {
@@ -1258,7 +1279,7 @@ export class ResultsService {
         schoolId,
         userId,
       );
-      return this.resultSheetRepo.find({
+      const sheets = await this.resultSheetRepo.find({
         where,
         relations: [
           'classEntity',
@@ -1268,6 +1289,14 @@ export class ResultsService {
           'studentResults.subjectScores',
         ],
         order: { createdAt: 'DESC' },
+      });
+      return sheets.map((sheet) => {
+        if (sheet.status !== ResultStatus.PUBLISHED) {
+          sheet.studentResults = (sheet.studentResults || []).filter(
+            (sr) => !this.isExcludedFromUnpublishedResults(sr.student),
+          );
+        }
+        return sheet;
       });
     }
 
@@ -1959,6 +1988,7 @@ export class ResultsService {
   ): Promise<ResultAnalytics> => {
     const sheet = await this.resultSheetRepo.findOne({
       where: { classId, termId, schoolId, isArchived: false },
+      order: { updatedAt: 'DESC', createdAt: 'DESC' },
     });
 
     const defaultAnalytics: ResultAnalytics = {
@@ -2215,6 +2245,7 @@ export class ResultsService {
     const sheet = await this.resultSheetRepo.findOne({
       where: { classId, termId, schoolId, isArchived: false },
       relations: ['classEntity'],
+      order: { updatedAt: 'DESC', createdAt: 'DESC' },
     });
 
     if (!sheet) {
@@ -2535,6 +2566,7 @@ export class ResultsService {
     }
     const sheet = await this.resultSheetRepo.findOne({
       where: { classId, termId, schoolId, isArchived: false },
+      order: { updatedAt: 'DESC', createdAt: 'DESC' },
     });
     if (!sheet) {
       return {
