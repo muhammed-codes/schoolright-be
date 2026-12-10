@@ -119,6 +119,8 @@ interface ReportCardRenderContext {
   pageHeightMm: number;
   colors: {
     primaryColor: string;
+    secondaryColor: string;
+    accentColor: string;
     headerBg: string;
     headerText: string;
     tableHeaderBg: string;
@@ -169,6 +171,8 @@ const buildRenderContext = (
   );
 
   const primaryColor = safeHex(branding.primaryColor, '#146356');
+  const secondaryColor = safeHex(branding.secondaryColor, '#E4EEEA');
+  const accentColor = safeHex(branding.accentColor, primaryColor);
   const headerBg = safeHex(branding.headerBackgroundColor, '#E4EEEA');
   const headerText = safeHex(branding.headerTextColor, '#14201C');
   const tableHeaderBg = safeHex(tableCfg.headerBackgroundColor, headerBg);
@@ -290,11 +294,8 @@ const buildRenderContext = (
 
   if (layout.tablePaginationMode === 'compact-two-column') {
     const columns = allSubjects.length > 1 ? 2 : 1;
-    const half = Math.ceil(allSubjects.length / columns);
-    subjectPages.push(
-      allSubjects.slice(0, half),
-      ...(columns === 2 ? [allSubjects.slice(half)] : []),
-    );
+    if (columns === 1) subjectPages.push(allSubjects);
+    else subjectPages.push(allSubjects);
   } else if (allSubjects.length === 0) {
     subjectPages.push([]);
   } else if (
@@ -371,6 +372,8 @@ const buildRenderContext = (
     pageHeightMm,
     colors: {
       primaryColor,
+      secondaryColor,
+      accentColor,
       headerBg,
       headerText,
       tableHeaderBg,
@@ -412,7 +415,7 @@ const renderHeader = (ctx: ReportCardRenderContext) => {
   const { branding, colors, data } = ctx;
   return `
     <div class="report-header" style="background:${colors.headerBg};color:${colors.headerText};border-color:${colors.borderColor};">
-      <div class="header-inner header-${branding.headerAlignment || 'left'}">
+      <div class="header-inner header-${branding.headerAlignment || 'left'} logo-${branding.logoPosition || 'left'}">
         ${
           branding.showLogo && data.school.logoUrl
             ? `<div class="school-logo-wrap" style="width:${branding.logoWidth || 64}px;">
@@ -441,7 +444,7 @@ const renderHeader = (ctx: ReportCardRenderContext) => {
               ? `<div class="school-motto-banner">${esc(branding.headerText)}</div>`
               : ''
           }
-          <div class="report-title-badge" style="background:${colors.primaryColor};">
+          <div class="report-title-badge" style="background:${colors.accentColor};">
             ${esc(branding.reportTitle || 'STUDENT ACADEMIC PERFORMANCE REPORT')}
           </div>
           ${
@@ -467,6 +470,9 @@ const renderStudentInfo = (ctx: ReportCardRenderContext): string => {
     studentInfo.showClass
       ? `<div class="field-item"><span class="field-label">${esc(studentInfo.classLabel || 'Class')}</span><span class="field-value">${esc(data.student.currentClass)}</span></div>`
       : '',
+    studentInfo.showSessionAndTerm
+      ? `<div class="field-item"><span class="field-label">${esc(studentInfo.sessionAndTermLabel || 'Session / Term')}</span><span class="field-value">${esc(`${data.term.sessionName} • ${data.term.name}`)}</span></div>`
+      : '',
     studentInfo.showGender && data.student.gender
       ? `<div class="field-item"><span class="field-label">${esc(studentInfo.genderLabel || 'Gender')}</span><span class="field-value">${esc(data.student.gender)}</span></div>`
       : '',
@@ -482,10 +488,29 @@ const renderStudentInfo = (ctx: ReportCardRenderContext): string => {
     studentInfo.showClassTeacher && data.staff.classTeacherName
       ? `<div class="field-item"><span class="field-label">${esc(studentInfo.classTeacherLabel || 'Form Teacher')}</span><span class="field-value">${esc(data.staff.classTeacherName)}</span></div>`
       : '',
-  ]
-    .filter(Boolean)
+  ].map((html, index) => ({
+    key: [
+      'name',
+      'admissionNumber',
+      'class',
+      'sessionAndTerm',
+      'gender',
+      'dateOfBirth',
+      'totalStudentsInClass',
+      'position',
+      'classTeacher',
+    ][index],
+    html,
+  }));
+  const order = new Map(
+    studentInfo.fieldsOrder.map((field, index) => [field, index]),
+  );
+  const orderedFields = fields
+    .filter((field) => Boolean(field.html))
+    .sort((a, b) => (order.get(a.key) ?? 999) - (order.get(b.key) ?? 999))
+    .map((field) => field.html)
     .join('');
-  return `<div class="student-info-panel" style="border-color:${colors.borderColor};">${studentInfo.showPassportPhoto ? `<div class="student-photo-col ${studentInfo.photoPosition === 'right' ? 'order-last' : ''}">${data.student.passportPhotoUrl ? `<img src="${esc(data.student.passportPhotoUrl)}" class="student-photo" alt="Photo" />` : '<div class="student-photo-placeholder">Passport</div>'}</div>` : ''}<div class="student-fields-grid ${studentInfo.layoutStyle || 'grid'}">${fields}</div></div>`;
+  return `<div class="student-info-panel" style="border-color:${colors.borderColor};">${studentInfo.showPassportPhoto ? `<div class="student-photo-col ${studentInfo.photoPosition === 'right' ? 'order-last' : ''}">${data.student.passportPhotoUrl ? `<img src="${esc(data.student.passportPhotoUrl)}" class="student-photo" alt="Photo" />` : '<div class="student-photo-placeholder">Passport</div>'}</div>` : ''}<div class="student-fields-grid ${studentInfo.layoutStyle || 'grid'}">${orderedFields}</div></div>`;
 };
 
 const renderTable = (
@@ -556,7 +581,14 @@ const renderTable = (
     !subsequent || ctx.layout.repeatTableHeadersOnSubsequentPages
       ? `<thead><tr style="background:${colors.tableHeaderBg};color:${colors.tableHeaderText};">${visibleColumns.map((c) => `<th style="${safeWidth(c.widthPercent) ? `width:${safeWidth(c.widthPercent)}%;` : ''}text-align:${c.align || 'center'};" class="${c.bold ? 'font-bold' : ''}">${esc(c.label)}</th>`).join('')}</tr></thead>`
       : '';
-  return `<div class="results-table-container">${subsequent ? `<div class="continuation-banner" style="color:${colors.primaryColor};">Results continuation</div>` : ''}<table class="results-table ${paddingClass} ${fontClass}" style="border-color:${colors.borderColor};color:${colors.textColor};">${header}<tbody>${subjects.map((s, i) => `<tr style="background:${i % 2 ? colors.altRowBg : colors.rowBg};">${cells(s)}</tr>`).join('')}</tbody></table></div>`;
+  const renderTableMarkup = (tableSubjects: SubjectScoreData[]) =>
+    `<table class="results-table ${paddingClass} ${fontClass}" style="border-color:${colors.borderColor};color:${colors.textColor};">${header}<tbody>${tableSubjects.map((s, i) => `<tr style="background:${i % 2 ? colors.altRowBg : colors.rowBg};">${cells(s)}</tr>`).join('')}</tbody></table>`;
+  const tableMarkup =
+    ctx.layout.tablePaginationMode === 'compact-two-column' &&
+    subjects.length > 1
+      ? `<div class="compact-two-column-tables">${renderTableMarkup(subjects.slice(0, Math.ceil(subjects.length / 2)))}${renderTableMarkup(subjects.slice(Math.ceil(subjects.length / 2)))}</div>`
+      : renderTableMarkup(subjects);
+  return `<div class="results-table-container">${subsequent ? `<div class="continuation-banner" style="color:${colors.primaryColor};">Results continuation</div>` : ''}${tableMarkup}</div>`;
 };
 
 const renderSummary = (ctx: ReportCardRenderContext): string => {
@@ -601,6 +633,13 @@ export const renderReportCardStyles = (
 ): string => {
   const { colors, layout, branding } = ctx;
   const { pageWidthMm, pageHeightMm } = ctx;
+  const tableBorder = `${ctx.tableCfg.showBorders ? 1 : 0}px ${ctx.tableCfg.borderStyle || 'solid'} ${colors.borderColor}`;
+  const baseFontSize =
+    layout.fontScale === 'sm'
+      ? '10px'
+      : layout.fontScale === 'lg'
+        ? '12px'
+        : '11px';
   return `
 * {
   box-sizing: border-box;
@@ -620,6 +659,7 @@ html, body {
   -ms-overflow-style: none !important;
   font-family: ${safeFontFamily(branding.fontFamily)};
   color: ${colors.textColor};
+  font-size: ${baseFontSize};
   background: #EFEFEF;
   -webkit-print-color-adjust: exact;
   print-color-adjust: exact;
@@ -676,6 +716,8 @@ html::-webkit-scrollbar, body::-webkit-scrollbar {
   flex-direction: row-reverse;
   text-align: right;
 }
+.logo-center .school-logo-wrap { margin-inline: auto; }
+.logo-right .school-logo-wrap { order: 2; }
 .school-logo-wrap {
   flex-shrink: 0;
   display: flex;
@@ -727,13 +769,13 @@ html::-webkit-scrollbar, body::-webkit-scrollbar {
   text-transform: uppercase;
 }
 .student-info-panel {
-  border: 1px solid ${colors.borderColor};
+  border: ${tableBorder};
   padding: 8px 12px;
   margin-bottom: 10px;
   display: flex;
   align-items: center;
   gap: 12px;
-  background: #FAF9F6;
+  background: ${colors.secondaryColor};
 }
 .student-photo-col {
   flex-shrink: 0;
@@ -790,10 +832,15 @@ html::-webkit-scrollbar, body::-webkit-scrollbar {
 .results-table {
   width: 100%;
   border-collapse: collapse;
-  border: 1px solid ${colors.borderColor};
+  border: ${tableBorder};
 }
 .results-table th, .results-table td {
-  border: 1px solid ${colors.borderColor};
+  border: ${tableBorder};
+}
+.compact-two-column-tables {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
 }
 .pad-compact th, .pad-compact td { padding: 4px 6px; }
 .pad-normal th, .pad-normal td { padding: 6px 8px; }
@@ -812,10 +859,10 @@ html::-webkit-scrollbar, body::-webkit-scrollbar {
   gap: 6px;
 }
 .summary-card {
-  border: 1px solid ${colors.borderColor};
+  border: ${tableBorder};
   padding: 6px 8px;
   text-align: center;
-  background: #FAF9F6;
+  background: ${colors.secondaryColor};
 }
 .stat-label {
   font-size: 9px;
