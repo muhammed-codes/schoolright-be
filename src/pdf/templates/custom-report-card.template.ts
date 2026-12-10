@@ -42,6 +42,21 @@ const getGradeRemark = (grade?: string | null): string => {
   return 'Satisfactory';
 };
 
+const PAPER_SIZES_MM: Record<string, { width: number; height: number }> = {
+  A4: { width: 210, height: 297 },
+  LETTER: { width: 215.9, height: 279.4 },
+};
+
+const getPageSizeMm = (
+  paperSize: 'A4' | 'LETTER' = 'A4',
+  orientation: 'portrait' | 'landscape' = 'portrait',
+): { width: number; height: number } => {
+  const base = PAPER_SIZES_MM[paperSize] || PAPER_SIZES_MM.A4;
+  return orientation === 'landscape'
+    ? { width: base.height, height: base.width }
+    : { width: base.width, height: base.height };
+};
+
 export const generateCustomReportCardHtml = (
   data: ReportCardData,
   customConfig?: Partial<ResultTemplateConfig> | null,
@@ -76,6 +91,10 @@ export const generateCustomReportCardHtml = (
   const comments = cfg.commentsAndSignatures;
   const footer = cfg.footer;
   const layout = cfg.pageLayout;
+  const { width: pageWidthMm, height: pageHeightMm } = getPageSizeMm(
+    layout.paperSize,
+    layout.orientation,
+  );
 
   const primaryColor = branding.primaryColor || '#146356';
   const headerBg = branding.headerBackgroundColor || '#E4EEEA';
@@ -564,7 +583,7 @@ export const generateCustomReportCardHtml = (
     const isLastPage = pIdx === totalPages - 1;
 
     return `
-      <div class="page-sheet" style="padding:${layout.marginTopMm || 12}mm ${layout.marginRightMm || 12}mm ${layout.marginBottomMm || 12}mm ${layout.marginLeftMm || 12}mm;">
+      <div class="page-sheet" style="width:${pageWidthMm}mm;height:${pageHeightMm}mm;overflow:hidden;box-sizing:border-box;padding:${layout.marginTopMm || 12}mm ${layout.marginRightMm || 12}mm ${layout.marginBottomMm || 12}mm ${layout.marginLeftMm || 12}mm;">
         <div class="page-content-box" style="border-color:${borderColor};">
           ${isFirstPage ? renderHeader() : layout.repeatStudentInfoOnSubsequentPages ? renderHeader() : ''}
           ${isFirstPage ? renderStudentInfo() : layout.repeatStudentInfoOnSubsequentPages ? renderStudentInfo() : ''}
@@ -621,15 +640,16 @@ export const generateCustomReportCardHtml = (
       page-break-after: always;
       break-inside: avoid;
       background: #FFFFFF;
-      min-height: 297mm;
-      width: 210mm;
-      margin: 0 auto 16px auto;
+      width: ${pageWidthMm}mm;
+      height: ${pageHeightMm}mm;
+      overflow: hidden;
+      box-sizing: border-box;
+      margin: 0;
       display: flex;
       flex-direction: column;
     }
     @media print {
       body { background: #FFFFFF; }
-      .page-sheet { margin: 0; box-shadow: none; width: 100%; min-height: 100vh; }
     }
     .page-sheet:last-child {
       page-break-after: auto;
@@ -640,7 +660,7 @@ export const generateCustomReportCardHtml = (
       display: flex;
       flex-direction: column;
       flex: 1;
-      padding: 12px;
+      padding: 0;
     }
     .report-header {
       border: 1px solid ${borderColor};

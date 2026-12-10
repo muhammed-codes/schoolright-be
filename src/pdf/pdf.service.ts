@@ -216,16 +216,12 @@ export class PdfService {
       .then((page) =>
         page.setContent(html, { waitUntil: 'load' }).then(() =>
           page.pdf({
-            format: options?.width ? undefined : (options?.format ?? 'A4'),
-            width: options?.width,
-            height: options?.height,
+            // The @page CSS size (driven by pageLayout.paperSize/orientation)
+            // authoritatively sizes each PDF page. Zero Puppeteer margins keep
+            // the .page-sheet edge-to-edge so no blank pages are introduced.
             printBackground: true,
-            margin: options?.margin ?? {
-              top: '20mm',
-              bottom: '20mm',
-              left: '15mm',
-              right: '15mm',
-            },
+            preferCSSPageSize: true,
+            margin: { top: 0, right: 0, bottom: 0, left: 0 },
           }),
         ),
       )
