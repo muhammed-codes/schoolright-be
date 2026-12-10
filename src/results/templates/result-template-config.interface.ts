@@ -21,6 +21,15 @@ export interface ResultTableColumnConfig {
 
 export interface ResultTemplateConfig {
   schemaVersion: number;
+  sectionsOrder: Array<
+    | 'header'
+    | 'studentInfo'
+    | 'resultsTable'
+    | 'summary'
+    | 'comments'
+    | 'signatures'
+    | 'footer'
+  >;
   // A. School Branding and Header
   branding: {
     showSchoolName: boolean;
@@ -241,6 +250,15 @@ export const getDefaultResultTemplateConfig = (
   primaryColor = '#146356',
 ): ResultTemplateConfig => ({
   schemaVersion: 1,
+  sectionsOrder: [
+    'header',
+    'studentInfo',
+    'resultsTable',
+    'summary',
+    'comments',
+    'signatures',
+    'footer',
+  ],
   branding: {
     showSchoolName: true,
     customSchoolName: schoolName,
@@ -431,6 +449,20 @@ export const normalizeResultTemplateConfig = (
     errors.push('Page margins must be numbers between 0 and 50mm');
   if (config.pageLayout.maxSubjectsPerPage < 0)
     errors.push('maxSubjectsPerPage cannot be negative');
+  const allowedSections = new Set([
+    'header',
+    'studentInfo',
+    'resultsTable',
+    'summary',
+    'comments',
+    'signatures',
+    'footer',
+  ]);
+  if (
+    !Array.isArray(config.sectionsOrder) ||
+    config.sectionsOrder.some((section) => !allowedSections.has(section))
+  )
+    errors.push('sectionsOrder contains an invalid section');
   if (!Array.isArray(config.resultsTable.columns))
     errors.push('resultsTable.columns must be an array');
   const allowedFonts = [

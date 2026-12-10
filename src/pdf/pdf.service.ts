@@ -317,6 +317,13 @@ export class PdfService {
             this.studentResultRepo.count({
               where: { resultSheetId: studentResult.resultSheetId },
             }),
+            this.studentResultRepo.find({
+              where: {
+                resultSheetId: studentResult.resultSheetId,
+                schoolId: studentResult.schoolId,
+              },
+              relations: ['subjectScores'],
+            }),
           ]),
         );
       })
@@ -329,6 +336,7 @@ export class PdfService {
           attendance,
           subjects,
           totalStudentsInClass,
+          classResults,
         ]) => {
           if (!student) throw new NotFoundException('Student not found');
           if (!school) throw new NotFoundException('School not found');
@@ -352,6 +360,37 @@ export class PdfService {
               'Results for this term have not been published yet',
             );
           }
+
+          const subjectStats = new Map<string, number[]>();
+          classResults.forEach((classResult) => {
+            (classResult.subjectScores || []).forEach((score) => {
+              if (score.totalScore == null) return;
+              const scores = subjectStats.get(score.subjectId) || [];
+              scores.push(Number(score.totalScore));
+              subjectStats.set(score.subjectId, scores);
+            });
+          });
+          subjectStats.forEach((scores) => scores.sort((a, b) => b - a));
+          const classMaximum = fallbackComponents.reduce(
+            (sum, component) => sum + component.maxScore,
+            0,
+          );
+          const classPercentages = classResults
+            .filter((result) => result.totalScore != null)
+            .map((result) =>
+              classMaximum > 0
+                ? (Number(result.totalScore) / classMaximum) * 100
+                : null,
+            )
+            .filter((value): value is number => value != null);
+          const classAverage = classPercentages.length
+            ? Number(
+                (
+                  classPercentages.reduce((sum, value) => sum + value, 0) /
+                  classPercentages.length
+                ).toFixed(1),
+              )
+            : null;
 
           const subjectScoresData: SubjectScoreData[] = (
             studentResult.subjectScores || []
@@ -399,6 +438,23 @@ export class PdfService {
                 scoreComponents: configuredComponents,
                 totalScore: score.totalScore,
                 grade: computedGrade,
+                classAverage: subjectStats.get(score.subjectId)?.length
+                  ? Number(
+                      (
+                        (subjectStats.get(score.subjectId) || []).reduce(
+                          (sum, value) => sum + value,
+                          0,
+                        ) / (subjectStats.get(score.subjectId) || []).length
+                      ).toFixed(1),
+                    )
+                  : null,
+                highestScore: subjectStats.get(score.subjectId)?.[0] ?? null,
+                lowestScore: subjectStats.get(score.subjectId)?.at(-1) ?? null,
+                position: subjectStats.get(score.subjectId)
+                  ? (subjectStats.get(score.subjectId) || []).indexOf(
+                      Number(score.totalScore),
+                    ) + 1
+                  : null,
               };
             });
 
@@ -458,6 +514,17 @@ export class PdfService {
               position: studentResult.position,
               classTeacherRemark: studentResult.classTeacherRemark,
               principalRemark: studentResult.principalRemark,
+              overallGrade:
+                studentResult.totalScore != null &&
+                overallMaximum > 0 &&
+                gradingSystem
+                  ? calculateGrade(
+                      studentResult.totalScore,
+                      overallMaximum,
+                      gradingSystem,
+                    )
+                  : null,
+              classAverage,
             },
             scoreComponents: fallbackComponents,
             subjectScores: subjectScoresData,

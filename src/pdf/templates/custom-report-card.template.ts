@@ -574,7 +574,7 @@ const renderSummary = (ctx: ReportCardRenderContext): string => {
     show
       ? `<div class="summary-card"><div class="stat-label">${esc(label)}</div><div class="stat-value font-mono font-bold" style="color:${colors.primaryColor};">${esc(value)}</div></div>`
       : '';
-  return `<div class="summary-section"><div class="summary-strip">${item(summary.showTotalScore, summary.totalScoreLabel, totalMarks)}${item(summary.showAverageScore, summary.averageScoreLabel, avgMarks)}${item(summary.showOverallPosition && !!data.result.position, summary.overallPositionLabel, getDisplayPosition(data.result.position))}${item(summary.showSubjectsOffered, summary.subjectsOfferedLabel, subjectsOffered)}${item(summary.showSubjectsPassed, summary.subjectsPassedLabel, subjectsPassed)}${item(summary.showSubjectsFailed, summary.subjectsFailedLabel, subjectsFailed)}${item(summary.showAttendanceSummary, summary.attendanceLabel, `${data.attendance.daysPresent}/${data.term.totalSchoolDays || 65}`)}</div></div>`;
+  return `<div class="summary-section"><div class="summary-strip">${item(summary.showTotalScore, summary.totalScoreLabel, totalMarks)}${item(summary.showAverageScore, summary.averageScoreLabel, avgMarks)}${item(summary.showOverallGrade, summary.overallGradeLabel, data.result.overallGrade || '—')}${item(summary.showOverallPosition && !!data.result.position, summary.overallPositionLabel, getDisplayPosition(data.result.position))}${item(summary.showSubjectsOffered, summary.subjectsOfferedLabel, subjectsOffered)}${item(summary.showSubjectsPassed, summary.subjectsPassedLabel, subjectsPassed)}${item(summary.showSubjectsFailed, summary.subjectsFailedLabel, subjectsFailed)}${item(summary.showClassAverage, summary.classAverageLabel, data.result.classAverage != null ? `${data.result.classAverage}%` : '—')}${item(summary.showAttendanceSummary, summary.attendanceLabel, data.attendance.percentage != null ? `${data.attendance.percentage}%` : `${data.attendance.daysPresent}/${data.term.totalSchoolDays || 65}`)}${item(summary.showNextTermResumption, summary.nextTermResumptionLabel, summary.resumptionDateText || 'Next Term')}</div></div>`;
 };
 
 const renderComments = (ctx: ReportCardRenderContext): string =>
@@ -582,7 +582,7 @@ const renderComments = (ctx: ReportCardRenderContext): string =>
 
 const renderSignatures = (ctx: ReportCardRenderContext): string =>
   ctx.comments.showSignatures
-    ? `<div class="signatures-row">${ctx.comments.showClassTeacherSignature ? `<div class="sig-block"><div class="sig-line">${esc(ctx.data.staff.classTeacherName || '')}</div><div class="sig-role">${esc(ctx.comments.classTeacherRoleLabel)}</div></div>` : ''}${ctx.comments.showStamp ? `<div class="sig-stamp"><div class="stamp-box" style="color:${ctx.colors.primaryColor};">OFFICIAL SEAL</div></div>` : ''}${ctx.comments.showPrincipalSignature ? `<div class="sig-block"><div class="sig-line">${esc(ctx.data.staff.principalName || 'Principal')}</div><div class="sig-role">${esc(ctx.comments.principalRoleLabel)}</div></div>` : ''}</div>`
+    ? `<div class="signatures-row">${ctx.comments.showClassTeacherSignature ? `<div class="sig-block"><div class="sig-line">${esc(ctx.data.staff.classTeacherName || '')}</div><div class="sig-role">${esc(ctx.comments.classTeacherRoleLabel)}</div></div>` : ''}${ctx.comments.showStamp ? `<div class="sig-stamp stamp-${ctx.comments.stampPosition || 'center'}">${ctx.data.school.stampUrl ? `<img src="${esc(ctx.data.school.stampUrl)}" alt="Stamp" class="stamp-image" />` : `<div class="stamp-box" style="color:${ctx.colors.primaryColor};">OFFICIAL SEAL</div>`}</div>` : ''}${ctx.comments.showPrincipalSignature ? `<div class="sig-block"><div class="sig-line">${esc(ctx.data.staff.principalName || 'Principal')}</div><div class="sig-role">${esc(ctx.comments.principalRoleLabel)}</div></div>` : ''}</div>`
     : '';
 
 const renderFooter = (
@@ -590,7 +590,7 @@ const renderFooter = (
   pageIndex: number,
   total: number,
 ): string =>
-  `<div class="report-footer" style="text-align:${ctx.footer.footerAlignment || 'center'};">${ctx.footer.showSchoolMotto && ctx.footer.schoolMottoText ? `<div class="footer-motto">“${esc(ctx.footer.schoolMottoText)}”</div>` : ''}${ctx.footer.showFooter && ctx.footer.footerText ? `<div class="footer-text">${esc(ctx.footer.footerText)}</div>` : ''}${ctx.footer.showPageNumbering ? `<div class="footer-page-number font-mono">${ctx.footer.pageNumberFormat === 'X of Y' ? `${pageIndex + 1} of ${total}` : `Page ${pageIndex + 1}`}</div>` : ''}</div>`;
+  `<div class="report-footer" style="text-align:${ctx.footer.footerAlignment || 'center'};">${ctx.footer.showSchoolMotto && ctx.footer.schoolMottoText ? `<div class="footer-motto">“${esc(ctx.footer.schoolMottoText)}”</div>` : ''}${ctx.footer.showFooter && ctx.footer.footerText ? `<div class="footer-text">${esc(ctx.footer.footerText)}</div>` : ''}${ctx.footer.showDisclaimer && ctx.footer.disclaimerText ? `<div class="footer-disclaimer">${esc(ctx.footer.disclaimerText)}</div>` : ''}${ctx.comments.showDate ? `<div class="footer-date">${esc(ctx.comments.dateLabel || 'Date Issued')}: ${esc(new Date().toLocaleDateString())}</div>` : ''}${ctx.footer.showPageNumbering ? `<div class="footer-page-number font-mono">${ctx.footer.pageNumberFormat === 'X of Y' ? `${pageIndex + 1} of ${total}` : `Page ${pageIndex + 1}`}</div>` : ''}</div>`;
 
 // ---------------------------------------------------------------------------
 // Style block (single <style> for the whole document)
@@ -920,17 +920,29 @@ export const renderReportCardBody = (ctx: ReportCardRenderContext): string => {
   const pagesHtml = subjectPages.map((pageSubjects, pIdx) => {
     const isFirstPage = pIdx === 0;
     const isLastPage = pIdx === totalPages - 1;
+    const sections: Record<string, string> = {
+      header:
+        isFirstPage || layout.repeatStudentInfoOnSubsequentPages
+          ? ctx.renderHeader()
+          : '',
+      studentInfo:
+        isFirstPage || layout.repeatStudentInfoOnSubsequentPages
+          ? ctx.renderStudentInfo()
+          : '',
+      resultsTable: ctx.renderTable(pageSubjects, !isFirstPage),
+      summary: isLastPage ? ctx.renderSummary() : '',
+      comments: isLastPage ? ctx.renderComments() : '',
+      signatures: isLastPage ? ctx.renderSignatures() : '',
+      footer: ctx.renderFooter(pIdx, totalPages),
+    };
+    const orderedSections = ctx.cfg.sectionsOrder
+      .map((section) => sections[section] || '')
+      .join('');
 
     return `
         <div class="page-sheet" style="width:${ctx.pageWidthMm}mm;height:${ctx.pageHeightMm}mm;overflow:hidden;box-sizing:border-box;padding:${layout.marginTopMm ?? 0}mm ${layout.marginRightMm ?? 0}mm ${layout.marginBottomMm ?? 0}mm ${layout.marginLeftMm ?? 0}mm;">
         <div class="page-content-box">
-          ${isFirstPage ? ctx.renderHeader() : layout.repeatStudentInfoOnSubsequentPages ? ctx.renderHeader() : ''}
-          ${isFirstPage ? ctx.renderStudentInfo() : layout.repeatStudentInfoOnSubsequentPages ? ctx.renderStudentInfo() : ''}
-          ${ctx.renderTable(pageSubjects, !isFirstPage)}
-          ${isLastPage ? ctx.renderSummary() : ''}
-          ${isLastPage ? ctx.renderComments() : ''}
-          ${isLastPage ? ctx.renderSignatures() : ''}
-          ${ctx.renderFooter(pIdx, totalPages)}
+          ${orderedSections}
         </div>
       </div>
     `;

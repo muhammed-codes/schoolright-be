@@ -154,4 +154,17 @@ describe('Report card dynamic assessment component matching', () => {
     expect((body.match(/class="page-sheet"/g) || []).length).toBe(3);
     expect(body).not.toContain('page-break-before: always');
   });
+
+  it('honours section ordering and visibility from the normalized config', () => {
+    const base = getRealisticDummyReportCardData();
+    const html = generateCustomReportCardHtml(base, {
+      sectionsOrder: ['resultsTable', 'footer'],
+    });
+
+    expect(html).not.toContain('class="report-header"');
+    expect(html).not.toContain('class="student-info-panel"');
+    expect(html.indexOf('results-table-container')).toBeLessThan(
+      html.indexOf('report-footer'),
+    );
+  });
 });

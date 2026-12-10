@@ -67,6 +67,16 @@ export class ResultTemplatesService {
     return saved;
   };
 
+  getDefaultTemplateConfig = async (
+    schoolId: string,
+  ): Promise<ResultTemplateConfig> => {
+    const school = await this.schoolRepo.findOne({ where: { id: schoolId } });
+    return normalizeResultTemplateConfig(
+      undefined,
+      school?.name || 'SchoolRight Academy',
+    );
+  };
+
   listTemplates = async (schoolId: string): Promise<ResultTemplate[]> => {
     let templates = await this.templateRepo.find({
       where: { schoolId },
