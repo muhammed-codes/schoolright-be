@@ -52,6 +52,20 @@ type ChromiumModule = typeof import('@sparticuz/chromium');
 const loadChromium = (): Promise<ChromiumModule> =>
   importEsmModule(pathToFileURL(require.resolve('@sparticuz/chromium')).href);
 
+const combineReportCardDocuments = (documents: string[]): string => {
+  if (documents.length === 0)
+    return '<!DOCTYPE html><html><head></head><body></body></html>';
+  const first = documents[0];
+  const style = first.match(/<style[^>]*>[\s\S]*?<\/style>/i)?.[0] || '';
+  const bodies = documents
+    .map(
+      (document) => document.match(/<body[^>]*>([\s\S]*?)<\/body>/i)?.[1] || '',
+    )
+    .filter((body) => body.trim().length > 0)
+    .join('');
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><style>${style.replace(/^<style[^>]*>|<\/style>$/gi, '')}</style></head><body>${bodies}</body></html>`;
+};
+
 @Injectable()
 export class PdfService {
   private readonly logger = new Logger(PdfService.name);
@@ -149,6 +163,7 @@ export class PdfService {
       margin?: any;
     },
   ): Promise<Buffer> => {
+    void options;
     let browserInstance: import('puppeteer-core').Browser | undefined;
 
     const isProduction =
@@ -388,7 +403,7 @@ export class PdfService {
             });
 
           const overallMaximum = (studentResult.subjectScores || []).reduce(
-            (sum, score) =>
+            (sum) =>
               sum +
               fallbackComponents.reduce(
                 (subjectSum, component) => subjectSum + component.maxScore,
@@ -428,6 +443,8 @@ export class PdfService {
               admissionNumber: student.admissionNumber,
               passportPhotoUrl: student.passportPhotoUrl || null,
               currentClass: historicalClass?.name || 'Unknown Class',
+              gender: student.gender || null,
+              dateOfBirth: student.dateOfBirth || null,
               totalStudentsInClass,
             },
             term: {
@@ -448,6 +465,15 @@ export class PdfService {
               daysPresent: attendance.daysPresent,
               daysAbsent: attendance.daysAbsent,
               daysLate: attendance.daysLate,
+              percentage:
+                term.totalSchoolDays > 0
+                  ? Number(
+                      (
+                        (attendance.daysPresent / term.totalSchoolDays) *
+                        100
+                      ).toFixed(1),
+                    )
+                  : null,
             },
             staff: {
               classTeacherName,
@@ -584,9 +610,8 @@ export class PdfService {
                 Promise.resolve(),
               )
               .then(() => {
-                const combinedHtml = reportCardsHtml.join(
-                  '<div style="page-break-before: always;"></div>',
-                );
+                const combinedHtml =
+                  combineReportCardDocuments(reportCardsHtml);
                 return this.generatePdfFromHtml(combinedHtml).then(
                   (pdfBuffer) => {
                     const filename = `bulk_report_cards_${resultSheetId}_${Date.now()}`;

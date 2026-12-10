@@ -15,7 +15,7 @@ import {
 } from './dto/result-template.input';
 import {
   ResultTemplateConfig,
-  getDefaultResultTemplateConfig,
+  normalizeResultTemplateConfig,
 } from './templates/result-template-config.interface';
 import { getRealisticDummyReportCardData } from './templates/dummy-preview-data';
 import { generateCustomReportCardHtml } from '../pdf/templates/custom-report-card.template';
@@ -43,7 +43,7 @@ export class ResultTemplatesService {
 
     const school = await this.schoolRepo.findOne({ where: { id: schoolId } });
     const schoolName = school?.name || 'SchoolRight Academy';
-    const config = getDefaultResultTemplateConfig(schoolName);
+    const config = normalizeResultTemplateConfig(undefined, schoolName);
 
     const template = this.templateRepo.create({
       schoolId,
@@ -158,7 +158,14 @@ export class ResultTemplatesService {
     let templateConfig = input?.config;
     if (!templateConfig) {
       const school = await this.schoolRepo.findOne({ where: { id: schoolId } });
-      templateConfig = getDefaultResultTemplateConfig(
+      templateConfig = normalizeResultTemplateConfig(
+        undefined,
+        school?.name || 'SchoolRight Academy',
+      );
+    } else {
+      const school = await this.schoolRepo.findOne({ where: { id: schoolId } });
+      templateConfig = normalizeResultTemplateConfig(
+        templateConfig,
         school?.name || 'SchoolRight Academy',
       );
     }
@@ -208,7 +215,11 @@ export class ResultTemplatesService {
       await this.templateRepo.update({ schoolId }, { isDefault: false });
     }
 
-    const updatedConfig = input.config || template.config;
+    const school = await this.schoolRepo.findOne({ where: { id: schoolId } });
+    const updatedConfig = normalizeResultTemplateConfig(
+      input.config || template.config,
+      school?.name || 'SchoolRight Academy',
+    );
 
     const rawName =
       input?.name !== undefined

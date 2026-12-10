@@ -8,6 +8,10 @@ export interface SubjectScoreData {
   }[];
   totalScore: number | null;
   grade: string | null;
+  classAverage?: number | null;
+  highestScore?: number | null;
+  lowestScore?: number | null;
+  position?: number | null;
 }
 
 export interface ScoreComponentData {
@@ -28,6 +32,8 @@ export interface ReportCardData {
     admissionNumber: string;
     passportPhotoUrl: string | null;
     currentClass: string;
+    gender?: string | null;
+    dateOfBirth?: string | null;
     totalStudentsInClass?: number | null;
   };
   term: {
@@ -41,6 +47,8 @@ export interface ReportCardData {
     position: number | null;
     classTeacherRemark: string | null;
     principalRemark: string | null;
+    overallGrade?: string | null;
+    classAverage?: number | null;
   };
   scoreComponents: ScoreComponentData[];
   subjectScores: SubjectScoreData[];
@@ -48,6 +56,7 @@ export interface ReportCardData {
     daysPresent: number;
     daysAbsent: number;
     daysLate: number;
+    percentage?: number | null;
   };
   staff: {
     classTeacherName: string | null;

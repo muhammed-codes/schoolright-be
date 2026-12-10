@@ -115,4 +115,43 @@ describe('Report card dynamic assessment component matching', () => {
       html.match(/<tr[^>]*>[\s\S]*?Mathematics[\s\S]*?<\/tr>/)?.[0] || '';
     expect(mathRow).not.toContain('>—<');
   });
+
+  it.each([8, 14, 19, 27])(
+    'does not create empty logical pages for %i subjects',
+    (subjectCount) => {
+      const base = getRealisticDummyReportCardData();
+      const data = {
+        ...base,
+        subjectScores: Array.from({ length: subjectCount }, (_, index) => ({
+          ...base.subjectScores[index % base.subjectScores.length],
+          name: `Subject ${index + 1}${index % 3 === 0 ? ' with a longer descriptive name' : ''}`,
+        })),
+      };
+      const html = generateCustomReportCardHtml(data);
+      const sheets = html.match(/class="page-sheet"/g) || [];
+      const expectedPages = subjectCount <= 14 ? 1 : 2;
+      expect(sheets).toHaveLength(expectedPages);
+      expect(html).not.toContain(
+        '<div style="page-break-before: always;"></div>',
+      );
+    },
+  );
+
+  it('keeps a three-student bulk composition as one document with three non-empty bodies', () => {
+    const base = getRealisticDummyReportCardData();
+    const documents = [1, 2, 3].map((student) =>
+      generateCustomReportCardHtml({
+        ...base,
+        student: { ...base.student, fullName: `Student ${student}` },
+      }),
+    );
+    const body = documents
+      .map(
+        (document) =>
+          document.match(/<body[^>]*>([\s\S]*?)<\/body>/i)?.[1] || '',
+      )
+      .join('');
+    expect((body.match(/class="page-sheet"/g) || []).length).toBe(3);
+    expect(body).not.toContain('page-break-before: always');
+  });
 });
