@@ -47,6 +47,15 @@ export class ResultTemplatesResolver {
     return this.templatesService.listTemplates(user.schoolId);
   }
 
+  @Query(() => GraphQLJSONObject)
+  @UseGuards(JwtAuthGuard, RolesGuard, PermissionGuard)
+  @RequirePermission(AppResource.RESULTS, PermissionAction.READ)
+  defaultResultTemplateConfig(
+    @CurrentUser() user: { schoolId: string },
+  ): Promise<ResultTemplateConfig> {
+    return this.templatesService.getDefaultTemplateConfig(user.schoolId);
+  }
+
   @Query(() => ResultTemplate)
   @UseGuards(JwtAuthGuard, RolesGuard, PermissionGuard)
   @RequirePermission(AppResource.RESULTS, PermissionAction.READ)

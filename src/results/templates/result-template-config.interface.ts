@@ -20,6 +20,16 @@ export interface ResultTableColumnConfig {
 }
 
 export interface ResultTemplateConfig {
+  schemaVersion: number;
+  sectionsOrder: Array<
+    | 'header'
+    | 'studentInfo'
+    | 'resultsTable'
+    | 'summary'
+    | 'comments'
+    | 'signatures'
+    | 'footer'
+  >;
   // A. School Branding and Header
   branding: {
     showSchoolName: boolean;
@@ -239,6 +249,16 @@ export const getDefaultResultTemplateConfig = (
   schoolName = 'SchoolRight Academy',
   primaryColor = '#146356',
 ): ResultTemplateConfig => ({
+  schemaVersion: 1,
+  sectionsOrder: [
+    'header',
+    'studentInfo',
+    'resultsTable',
+    'summary',
+    'comments',
+    'signatures',
+    'footer',
+  ],
   branding: {
     showSchoolName: true,
     customSchoolName: schoolName,
@@ -371,3 +391,109 @@ export const getDefaultResultTemplateConfig = (
     keepSummaryWithSignatures: true,
   },
 });
+
+export const normalizeResultTemplateConfig = (
+  input: Partial<ResultTemplateConfig> | null | undefined,
+  schoolName = 'SchoolRight Academy',
+): ResultTemplateConfig => {
+  const defaults = getDefaultResultTemplateConfig(schoolName);
+  const source = input || {};
+  const config: ResultTemplateConfig = {
+    ...defaults,
+    ...source,
+    schemaVersion: 1,
+    branding: { ...defaults.branding, ...(source.branding || {}) },
+    studentInfo: { ...defaults.studentInfo, ...(source.studentInfo || {}) },
+    resultsTable: {
+      ...defaults.resultsTable,
+      ...(source.resultsTable || {}),
+      columns: Array.isArray(source.resultsTable?.columns)
+        ? source.resultsTable.columns
+        : defaults.resultsTable.columns.map((column) => ({ ...column })),
+    },
+    performanceSummary: {
+      ...defaults.performanceSummary,
+      ...(source.performanceSummary || {}),
+    },
+    commentsAndSignatures: {
+      ...defaults.commentsAndSignatures,
+      ...(source.commentsAndSignatures || {}),
+    },
+    footer: { ...defaults.footer, ...(source.footer || {}) },
+    pageLayout: { ...defaults.pageLayout, ...(source.pageLayout || {}) },
+  };
+  const errors: string[] = [];
+  const colors = [
+    config.branding.primaryColor,
+    config.branding.secondaryColor,
+    config.branding.accentColor,
+    config.branding.headerBackgroundColor,
+    config.branding.headerTextColor,
+    config.resultsTable.headerBackgroundColor,
+    config.resultsTable.headerTextColor,
+    config.resultsTable.alternateRowColor,
+    config.resultsTable.rowBackgroundColor,
+    config.resultsTable.textColor,
+    config.resultsTable.borderColor,
+  ];
+  if (colors.some((color) => !/^#[0-9a-f]{6}$/i.test(color)))
+    errors.push('All template colours must be six-digit hex values');
+  if (
+    [
+      config.pageLayout.marginTopMm,
+      config.pageLayout.marginBottomMm,
+      config.pageLayout.marginLeftMm,
+      config.pageLayout.marginRightMm,
+    ].some((margin) => !Number.isFinite(margin) || margin < 0 || margin > 50)
+  )
+    errors.push('Page margins must be numbers between 0 and 50mm');
+  if (config.pageLayout.maxSubjectsPerPage < 0)
+    errors.push('maxSubjectsPerPage cannot be negative');
+  const allowedSections = new Set([
+    'header',
+    'studentInfo',
+    'resultsTable',
+    'summary',
+    'comments',
+    'signatures',
+    'footer',
+  ]);
+  if (
+    !Array.isArray(config.sectionsOrder) ||
+    config.sectionsOrder.some((section) => !allowedSections.has(section))
+  )
+    errors.push('sectionsOrder contains an invalid section');
+  if (!Array.isArray(config.resultsTable.columns))
+    errors.push('resultsTable.columns must be an array');
+  const allowedFonts = [
+    "'IBM Plex Sans', -apple-system, BlinkMacSystemFont, sans-serif",
+    'Arial, sans-serif',
+    'Georgia, serif',
+    'Verdana, sans-serif',
+  ];
+  if (!allowedFonts.includes(config.branding.fontFamily))
+    errors.push('branding.fontFamily is not an approved font family');
+  if (
+    config.branding.logoWidth !== undefined &&
+    (!Number.isFinite(config.branding.logoWidth) ||
+      config.branding.logoWidth < 24 ||
+      config.branding.logoWidth > 240)
+  )
+    errors.push('branding.logoWidth must be between 24 and 240px');
+  config.resultsTable.columns.forEach((column, index) => {
+    if (
+      column.widthPercent !== undefined &&
+      (!Number.isFinite(column.widthPercent) ||
+        column.widthPercent <= 0 ||
+        column.widthPercent > 100)
+    )
+      errors.push(
+        `resultsTable.columns[${index}].widthPercent must be between 0 and 100`,
+      );
+    if (!['left', 'center', 'right'].includes(column.align))
+      errors.push(`resultsTable.columns[${index}].align is invalid`);
+  });
+  if (errors.length)
+    throw new Error(`Invalid result template config: ${errors.join('; ')}`);
+  return config;
+};

@@ -52,6 +52,20 @@ type ChromiumModule = typeof import('@sparticuz/chromium');
 const loadChromium = (): Promise<ChromiumModule> =>
   importEsmModule(pathToFileURL(require.resolve('@sparticuz/chromium')).href);
 
+const combineReportCardDocuments = (documents: string[]): string => {
+  if (documents.length === 0)
+    return '<!DOCTYPE html><html><head></head><body></body></html>';
+  const first = documents[0];
+  const style = first.match(/<style[^>]*>[\s\S]*?<\/style>/i)?.[0] || '';
+  const bodies = documents
+    .map(
+      (document) => document.match(/<body[^>]*>([\s\S]*?)<\/body>/i)?.[1] || '',
+    )
+    .filter((body) => body.trim().length > 0)
+    .join('');
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><style>${style.replace(/^<style[^>]*>|<\/style>$/gi, '')}</style></head><body>${bodies}</body></html>`;
+};
+
 @Injectable()
 export class PdfService {
   private readonly logger = new Logger(PdfService.name);
@@ -149,6 +163,7 @@ export class PdfService {
       margin?: any;
     },
   ): Promise<Buffer> => {
+    void options;
     let browserInstance: import('puppeteer-core').Browser | undefined;
 
     const isProduction =
@@ -216,16 +231,12 @@ export class PdfService {
       .then((page) =>
         page.setContent(html, { waitUntil: 'load' }).then(() =>
           page.pdf({
-            format: options?.width ? undefined : (options?.format ?? 'A4'),
-            width: options?.width,
-            height: options?.height,
+            // The @page CSS size (driven by pageLayout.paperSize/orientation)
+            // authoritatively sizes each PDF page. Zero Puppeteer margins keep
+            // the .page-sheet edge-to-edge so no blank pages are introduced.
             printBackground: true,
-            margin: options?.margin ?? {
-              top: '20mm',
-              bottom: '20mm',
-              left: '15mm',
-              right: '15mm',
-            },
+            preferCSSPageSize: true,
+            margin: { top: 0, right: 0, bottom: 0, left: 0 },
           }),
         ),
       )
@@ -306,6 +317,13 @@ export class PdfService {
             this.studentResultRepo.count({
               where: { resultSheetId: studentResult.resultSheetId },
             }),
+            this.studentResultRepo.find({
+              where: {
+                resultSheetId: studentResult.resultSheetId,
+                schoolId: studentResult.schoolId,
+              },
+              relations: ['subjectScores'],
+            }),
           ]),
         );
       })
@@ -318,6 +336,7 @@ export class PdfService {
           attendance,
           subjects,
           totalStudentsInClass,
+          classResults,
         ]) => {
           if (!student) throw new NotFoundException('Student not found');
           if (!school) throw new NotFoundException('School not found');
@@ -341,6 +360,37 @@ export class PdfService {
               'Results for this term have not been published yet',
             );
           }
+
+          const subjectStats = new Map<string, number[]>();
+          classResults.forEach((classResult) => {
+            (classResult.subjectScores || []).forEach((score) => {
+              if (score.totalScore == null) return;
+              const scores = subjectStats.get(score.subjectId) || [];
+              scores.push(Number(score.totalScore));
+              subjectStats.set(score.subjectId, scores);
+            });
+          });
+          subjectStats.forEach((scores) => scores.sort((a, b) => b - a));
+          const classMaximum = fallbackComponents.reduce(
+            (sum, component) => sum + component.maxScore,
+            0,
+          );
+          const classPercentages = classResults
+            .filter((result) => result.totalScore != null)
+            .map((result) =>
+              classMaximum > 0
+                ? (Number(result.totalScore) / classMaximum) * 100
+                : null,
+            )
+            .filter((value): value is number => value != null);
+          const classAverage = classPercentages.length
+            ? Number(
+                (
+                  classPercentages.reduce((sum, value) => sum + value, 0) /
+                  classPercentages.length
+                ).toFixed(1),
+              )
+            : null;
 
           const subjectScoresData: SubjectScoreData[] = (
             studentResult.subjectScores || []
@@ -388,11 +438,28 @@ export class PdfService {
                 scoreComponents: configuredComponents,
                 totalScore: score.totalScore,
                 grade: computedGrade,
+                classAverage: subjectStats.get(score.subjectId)?.length
+                  ? Number(
+                      (
+                        (subjectStats.get(score.subjectId) || []).reduce(
+                          (sum, value) => sum + value,
+                          0,
+                        ) / (subjectStats.get(score.subjectId) || []).length
+                      ).toFixed(1),
+                    )
+                  : null,
+                highestScore: subjectStats.get(score.subjectId)?.[0] ?? null,
+                lowestScore: subjectStats.get(score.subjectId)?.at(-1) ?? null,
+                position: subjectStats.get(score.subjectId)
+                  ? (subjectStats.get(score.subjectId) || []).indexOf(
+                      Number(score.totalScore),
+                    ) + 1
+                  : null,
               };
             });
 
           const overallMaximum = (studentResult.subjectScores || []).reduce(
-            (sum, score) =>
+            (sum) =>
               sum +
               fallbackComponents.reduce(
                 (subjectSum, component) => subjectSum + component.maxScore,
@@ -432,6 +499,8 @@ export class PdfService {
               admissionNumber: student.admissionNumber,
               passportPhotoUrl: student.passportPhotoUrl || null,
               currentClass: historicalClass?.name || 'Unknown Class',
+              gender: student.gender || null,
+              dateOfBirth: student.dateOfBirth || null,
               totalStudentsInClass,
             },
             term: {
@@ -445,6 +514,17 @@ export class PdfService {
               position: studentResult.position,
               classTeacherRemark: studentResult.classTeacherRemark,
               principalRemark: studentResult.principalRemark,
+              overallGrade:
+                studentResult.totalScore != null &&
+                overallMaximum > 0 &&
+                gradingSystem
+                  ? calculateGrade(
+                      studentResult.totalScore,
+                      overallMaximum,
+                      gradingSystem,
+                    )
+                  : null,
+              classAverage,
             },
             scoreComponents: fallbackComponents,
             subjectScores: subjectScoresData,
@@ -452,6 +532,15 @@ export class PdfService {
               daysPresent: attendance.daysPresent,
               daysAbsent: attendance.daysAbsent,
               daysLate: attendance.daysLate,
+              percentage:
+                term.totalSchoolDays > 0
+                  ? Number(
+                      (
+                        (attendance.daysPresent / term.totalSchoolDays) *
+                        100
+                      ).toFixed(1),
+                    )
+                  : null,
             },
             staff: {
               classTeacherName,
@@ -588,9 +677,8 @@ export class PdfService {
                 Promise.resolve(),
               )
               .then(() => {
-                const combinedHtml = reportCardsHtml.join(
-                  '<div style="page-break-before: always;"></div>',
-                );
+                const combinedHtml =
+                  combineReportCardDocuments(reportCardsHtml);
                 return this.generatePdfFromHtml(combinedHtml).then(
                   (pdfBuffer) => {
                     const filename = `bulk_report_cards_${resultSheetId}_${Date.now()}`;
