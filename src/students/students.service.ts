@@ -117,33 +117,59 @@ export class StudentsService {
     });
   };
 
-  private getNextAdmissionSequence = (
+  private getNextAdmissionSequence = async (
     manager: EntityManager,
     schoolId: string,
     year: number,
     lockKey: string,
+    prefix: string,
     count: number = 1,
   ) => {
-    return manager
-      .query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [lockKey])
-      .then(() =>
-        manager.findOne(AdmissionSequence, {
-          where: { schoolId, year },
-        }),
-      )
-      .then((sequence) => {
-        if (!sequence) {
-          const newSequence = manager.create(AdmissionSequence, {
-            schoolId,
-            year,
-            lastSequence: count,
-          });
-          return manager.save(AdmissionSequence, newSequence).then(() => 1);
-        }
-        const start = sequence.lastSequence + 1;
-        sequence.lastSequence += count;
-        return manager.save(AdmissionSequence, sequence).then(() => start);
+    await manager.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [
+      lockKey,
+    ]);
+
+    const [sequence, maxRow] = await Promise.all([
+      manager.findOne(AdmissionSequence, {
+        where: { schoolId, year },
+      }),
+      manager
+        .createQueryBuilder(Student, 'student')
+        .select('student.admissionNumber', 'admissionNumber')
+        .where('student.schoolId = :schoolId', { schoolId })
+        .andWhere('student.admissionNumber LIKE :prefix', {
+          prefix: `${prefix}-%`,
+        })
+        .orderBy('student.admissionNumber', 'DESC')
+        .limit(1)
+        .getRawOne<{ admissionNumber?: string }>(),
+    ]);
+
+    let maxExisting = 0;
+    if (maxRow?.admissionNumber) {
+      const suffix = maxRow.admissionNumber.slice(prefix.length + 1);
+      const parsed = Number.parseInt(suffix, 10);
+      if (Number.isFinite(parsed) && parsed > 0) {
+        maxExisting = parsed;
+      }
+    }
+
+    const base = Math.max(sequence?.lastSequence ?? 0, maxExisting);
+    const start = base + 1;
+
+    if (!sequence) {
+      const newSequence = manager.create(AdmissionSequence, {
+        schoolId,
+        year,
+        lastSequence: base + count,
       });
+      await manager.save(AdmissionSequence, newSequence);
+      return start;
+    }
+
+    sequence.lastSequence = base + count;
+    await manager.save(AdmissionSequence, sequence);
+    return start;
   };
 
   createStudent = (input: CreateStudentInput, schoolId: string) => {
@@ -161,6 +187,7 @@ export class StudentsService {
                 schoolId,
                 admissionYear,
                 lockKey,
+                prefix,
               ).then((sequence) => {
                 const student = manager.create(Student, {
                   firstName: input.firstName,
@@ -523,6 +550,7 @@ export class StudentsService {
             schoolId,
             admissionYear,
             lockKey,
+            prefix,
             validStudents.length,
           ).then((sequenceStart) => {
             const studentEntities = validStudents.map((student, index) =>
@@ -920,8 +948,7 @@ export class StudentsService {
       .then((foundStudents) => {
         const students = foundStudents.filter(
           (s) =>
-            !s.isArchived &&
-            !this.excludedActiveStatuses.includes(s.status),
+            !s.isArchived && !this.excludedActiveStatuses.includes(s.status),
         );
         if (students.length === 0) {
           return { promoted: 0, archived: 0 };
