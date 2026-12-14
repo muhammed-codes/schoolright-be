@@ -31,7 +31,8 @@ export class PdfResolver {
   @Roles(...PARENT_AND_STAFF_ROLES)
   @RequirePermission(AppResource.RESULTS, PermissionAction.READ)
   async previewReportCardPdf(
-    @Args('templateId', { nullable: true }) templateId: string | undefined,
+    @Args('templateId', { type: () => String, nullable: true })
+    templateId: string | undefined,
     @Args('config', { type: () => GraphQLJSONObject, nullable: true })
     config: ResultTemplateConfig | undefined,
     @CurrentUser() user: { schoolId: string },
